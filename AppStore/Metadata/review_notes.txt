@@ -1,19 +1,18 @@
 1. SCREEN RECORDING
-Attached to our reply in App Store Connect. Recorded on an iPhone running the latest iOS, it starts at launch and shows dealing and playing a game, Undo, Hint, Auto Moves, the Cards menu (artwork and a photo for the card back), How to Play, and buying Unlimited Undo, the only paid feature. There are no accounts, login or user-generated content.
+Attached to our reply in App Store Connect. Recorded on an iPhone running the latest iOS, it starts at launch and shows playing Suze, Undo and Hint; switching to Klondike, FreeCell and Spider; Winnable with Cunning dealing; the Watercolor and Café Racer decks; How to Play; and Stats. It doesn't show buying Unlimited Undo, the only paid feature, as that iPhone already owns it; it's in the ••• menu (see 3). No accounts, login or user-generated content.
 
 2. PURPOSE AND AUDIENCE
 Suze Solitaire is a single-player Canfield-style solitaire for anyone who enjoys a quick game of patience: offline, with no ads, accounts or data collection, full VoiceOver support, larger text and dark mode.
 
 WHAT MAKES IT DIFFERENT
 This is not a template or a reskin, and no other solitaire games come from this account. It's named for our Aunt Suze, who learned this game as a child, and was written around it:
-- Dealing for Suze, with three choices: Totally Random; Winnable in Theory, the 2,952 of 3,400 deals our solver for these rules won knowing every card; and Winnable with Cunning, the 1,514 of 5,400 won by our computer player that sees only what a person sees and never undoes a move. Our tests replay the winning moves under the app's own rules.
+- Dealing for Suze, with three choices: Totally Random; Winnable in Theory, the 2,952 of 3,400 deals our solver for these rules won knowing every card; and Winnable with Cunning, the 1,514 of 5,400 won by our computer player that sees only what a person sees and never undoes a move.
 - Three classic games besides Suze, in the ••• menu > Game: Klondike (draw one or three), FreeCell and Spider (one, two or four suits). Each keeps its own game and stats; only Suze plays for money. One rules engine, written for this app, runs all four.
 - Original artwork: two decks drawn for this app, each with its own back. Watercolor has Art Nouveau cards in layered washes and a Matterhorn back rendered from real Swiss terrain data; Café Racer has Bauhaus-style cards and a motorcycle rider on the back.
 - The rules are a specific variant: a 13-card blind, upper stacks that start from the rank dealt and wrap from King to Ace, and empty lower stacks only the blind can fill until it runs out.
 - A running money score carries over between games ($45 per game, $5 per card up, $250 per win). No real money, wagering or prizes.
 - Stats (tap the score): wins, losses, streaks, best and worst games, moves and time.
 - Undo can take back New Game; Unlimited Undo steps back through every move.
-- Show When Stuck works out whether any move is left, even deep in the deck.
 
 3. HOW TO USE IT
 No login, setup or sample files needed; a game is dealt at launch.
