@@ -60,6 +60,8 @@ class CardStack: NSObject {
     // off it.  It's the outline color showing through a rounded-rectangle stroke.
     let outline = CALayer()
     let outlineStroke = CAShapeLayer()
+    // A letter in the outline, such as the A Klondike and FreeCell's upper stacks show where the Aces go; under the cards
+    let placeholder = CATextLayer()
     // How far apart cards in the blind (fub) and deal are fanned
     static let fannedSliceHeight = 5
     // Softer on the dimmer dark-mode felt.  ViewController.applyAppearance sets isDark.
@@ -99,11 +101,25 @@ class CardStack: NSObject {
         self.outline.mask = self.outlineStroke
         self.outline.backgroundColor = CardStack.outlineColor
         self.view.layer.insertSublayer(self.outline, at: 0)
+        self.placeholder.alignmentMode = .center
+        self.placeholder.contentsScale = UIScreen.main.scale
+        self.view.layer.insertSublayer(self.placeholder, above: self.outline)
+    }
+
+    // Shows text, or nothing, in the stack's outline
+    func setPlaceholder(_ text: String?) {
+        self.placeholder.string = text
+        self.updatePlaceholderColor()
+    }
+
+    func updatePlaceholderColor() {
+        self.placeholder.foregroundColor = UIColor(cgColor: CardStack.outlineColor).withAlphaComponent(CardStack.isDark ? 0.4 : 0.6).cgColor
     }
     
     // ViewController.applyAppearance calls this when dark mode changes
     func updateOutlineColor() {
         self.outline.backgroundColor = CardStack.outlineColor
+        self.updatePlaceholderColor()
     }
     
     // maxHeight, if given, is how tall the stack may get; fanned stacks overlap more tightly to stay within it.  compact
@@ -119,6 +135,10 @@ class CardStack: NSObject {
         self.outline.frame = bounds
         self.outlineStroke.frame = bounds
         self.outlineStroke.path  = path
+        let fontSize = CGFloat(width) * 0.5
+        self.placeholder.font     = UIFont(name: "Futura-Medium", size: fontSize) ?? UIFont.systemFont(ofSize: fontSize)
+        self.placeholder.fontSize = fontSize
+        self.placeholder.frame    = CGRect(x: 0, y: (CGFloat(cardHeight) - fontSize * 1.2) / 2, width: CGFloat(width), height: fontSize * 1.2)
         CATransaction.commit()
         // Make stacking tighter in the iPhone-style layout
         if self.stackType == .suitstack || self.stackType == .cardstack {

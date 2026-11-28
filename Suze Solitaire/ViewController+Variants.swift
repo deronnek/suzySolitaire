@@ -125,8 +125,12 @@ extension ViewController {
         let makeStack = { (type: cardStackType, cards: [PlayingCard], hidden: Int) -> CardStack in
             let stack = CardStack(type: type)
             stack.hidden  = hidden
-            // The other games stack their upper stacks and deal squarely
+            // The other games stack their upper stacks and deal squarely, and Klondike and FreeCell's upper stacks show
+            // where the Aces go, so they're told apart from the free cells
             stack.squared = table.variant != .suze && (type == .suitstack || type == .deal)
+            if type == .suitstack && (table.variant == .klondike || table.variant == .freeCell) {
+                stack.setPlaceholder("A")
+            }
             for playing in cards {
                 let card = Card(suit: suits[playing.suit], rank: playing.rank, tag: playing.id)
                 stack.addCard(toadd: card)
@@ -232,13 +236,15 @@ extension ViewController {
     // MARK: Laying out the other games
 
     // A row of piles over a row of columns, as wide as the columns, as the Android app lays them out: Klondike's deck and
-    // deal on the left and its upper stacks on the right, FreeCell's free cells then its upper stacks, and Spider's deck
-    // then its eight upper stacks.  In portrait the rows run from New Game's left edge to Undo's right, below them; in
+    // deal on the left and its upper stacks on the right, FreeCell's free cells then its upper stacks, with a wider gap
+    // between them, and Spider's deck then its eight upper stacks.  In portrait the rows run from New Game's left edge to Undo's right, below them; in
     // landscape between them, starting level with them.
     func layOutPatience(left: CGFloat, right: CGFloat, top: CGFloat, tableBottom: CGFloat, landscape: Bool, roomy: Bool) {
         let columns = CGFloat(self.cardStacks.count)
         let gapFraction: CGFloat = roomy ? 0.12 : 0.08
-        var cardWidth = (right - left) / (columns + (columns - 1) * gapFraction)
+        // FreeCell splits down the middle, between its free cells and upper stacks and the columns under them
+        let splitFraction: CGFloat = self.variant == .freeCell ? 0.3 : 0
+        var cardWidth = (right - left) / (columns + (columns - 1) * gapFraction + splitFraction)
         // Room in landscape for the top row and a column of a few cards under it
         let tallest = (tableBottom - top) / (roomy ? 2.6 : 2.3)
         if cardWidth * Card.aspectRatio > tallest {
@@ -246,8 +252,10 @@ extension ViewController {
         }
         let cardHeight = cardWidth * Card.aspectRatio
         let gap = cardWidth * gapFraction
-        let rowLeft = left + (right - left - (columns * cardWidth + (columns - 1) * gap)) / 2
-        let x = { (column: Int) in rowLeft + CGFloat(column) * (cardWidth + gap) }
+        let split = cardWidth * splitFraction
+        let rowLeft = left + (right - left - (columns * cardWidth + (columns - 1) * gap + split)) / 2
+        let half = self.cardStacks.count / 2
+        let x = { (column: Int) in rowLeft + CGFloat(column) * (cardWidth + gap) + (column >= half ? split : 0) }
         let firstRow = landscape ? top : top + cardHeight * 0.1
         let second = firstRow + cardHeight * 1.15
         let place = { (stack: CardStack?, point: CGPoint) in

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
@@ -49,6 +51,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +61,7 @@ import net.dseelig.suzesolitaire.GameViewModel
 import net.dseelig.suzesolitaire.game.Card
 import net.dseelig.suzesolitaire.game.Pile
 import net.dseelig.suzesolitaire.game.Spot
+import net.dseelig.suzesolitaire.game.Variant
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -133,14 +137,22 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
     val cornerFraction = cardFaces.cornerFraction
     val corner = RoundedCornerShape((layout.cardWidth * cornerFraction).dp)
 
-    // Outlines of the stacks' spots, under the cards, so they show when the cards move off them
+    // Outlines of the stacks' spots, under the cards, so they show when the cards move off them.  Klondike and FreeCell's
+    // upper stacks are marked with an A, where the Aces go, so they're told apart from the free cells.
     if (!game.won) {
+        val aces = game.table.variant == Variant.Klondike || game.table.variant == Variant.FreeCell
         for (spot in game.table.spots) {
             val box = layout.outline(spot)
             Box(Modifier
                 .offset(box.left.dp, box.top.dp)
                 .size(box.width.dp, box.height.dp)
-                .border(2.dp, colors.outline, corner))
+                .border(2.dp, colors.outline, corner),
+                contentAlignment = Alignment.Center) {
+                if (aces && spot.pile == Pile.Upper) {
+                    BasicText("A", style = TextStyle(fontFamily = ScoreFont, fontSize = with(density) { (box.width * 0.5f).dp.toSp() },
+                                                     color = colors.outline.copy(alpha = colors.outline.alpha * 0.6f)))
+                }
+            }
         }
     }
 

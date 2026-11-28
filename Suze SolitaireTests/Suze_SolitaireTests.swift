@@ -1763,10 +1763,18 @@ final class Suze_SolitaireTests: XCTestCase {
             vc.dealing = dealing
             vc.startNewGameWithSender(sender: vc)
             let dealt = tags(vc.fub) + tags(vc.suitStacks[0]) + tags(vc.deck) + vc.cardStacks.flatMap(tags)
-            let variants = dealing.deals!.lines.flatMap { line in
-                (0..<13).flatMap { shift in (0..<8).map { WinnableDeals.variant(line, shift: shift, swap: $0) } }
+            // Undoing each way a line could have been turned and swapped should give one of the lines
+            let lines = Set(dealing.deals!.lines)
+            let found = (0..<13).contains { shift in
+                (0..<8).contains { swap in
+                    var undo = [Int: Int]()
+                    for tag in 0..<52 {
+                        undo[WinnableDeals.relabel(tag, shift: shift, swap: swap)] = tag
+                    }
+                    return lines.contains(String(dealt.map { WinnableDeals.letters[undo[$0]!] }))
+                }
             }
-            XCTAssertTrue(variants.contains(dealt), dealing.title)
+            XCTAssertTrue(found, dealing.title)
         }
     }
 

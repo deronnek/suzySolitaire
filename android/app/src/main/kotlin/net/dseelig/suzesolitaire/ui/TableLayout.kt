@@ -35,8 +35,8 @@ data class Insets(val left: Float = 0f, val top: Float = 0f, val right: Float = 
 //   card art, cards a little closer together, and stacks fanned a fixed 30dp; anything smaller gets the phone layout.
 //
 // The other games lay out a row of piles over a row of columns, as wide as the columns: Klondike's deck and deal on the
-// left and its foundations on the right, FreeCell's free cells then its foundations, and Spider's deck then its eight
-// foundations.  In portrait the rows run from New Game's left edge to Undo's right, below them; in landscape, between
+// left and its foundations on the right, FreeCell's free cells then its foundations, with a wider gap between them, and
+// Spider's deck then its eight foundations.  In portrait the rows run from New Game's left edge to Undo's right, below them; in landscape, between
 // them, starting level with them.  The columns stop above the score in either.
 class TableLayout(val width: Float, val height: Float, val insets: Insets = Insets(), val variant: Variant = Variant.Suze) {
     val roomy = min(width, height) >= 600f
@@ -83,7 +83,9 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
             tableBottom = if (landscape && roomy) menu.top - 8f else portraitBottom
             lowerBottom = tableBottom
             val gapFraction = if (roomy) 0.12f else 0.08f
-            var w = (right - left) / (columns + (columns - 1) * gapFraction)
+            // FreeCell splits down the middle, between its free cells and upper stacks and the columns under them
+            val splitFraction = if (variant == Variant.FreeCell) 0.3f else 0f
+            var w = (right - left) / (columns + (columns - 1) * gapFraction + splitFraction)
             // Room in landscape for the top row and a column of a few cards under it
             val tallest = (lowerBottom - top) / (if (roomy) 2.6f else 2.3f)
             if (w * ASPECT > tallest) {
@@ -91,8 +93,9 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
             }
             val h = w * ASPECT
             val gap = w * gapFraction
-            val rowLeft = left + (right - left - (columns * w + (columns - 1) * gap)) / 2
-            val x = { column: Int -> rowLeft + column * (w + gap) }
+            val split = w * splitFraction
+            val rowLeft = left + (right - left - (columns * w + (columns - 1) * gap + split)) / 2
+            val x = { column: Int -> rowLeft + column * (w + gap) + if (column >= columns / 2) split else 0f }
             val second = top + h + h * 0.15f
             when (variant) {
                 Variant.Klondike -> {
