@@ -29,7 +29,7 @@ extension ViewController {
     // Brings the stack outlines, whose layer colors don't adapt on their own, up to date
     func applyAppearance() {
         CardStack.isDark = self.traitCollection.userInterfaceStyle == .dark
-        for case let stack? in [self.fub, self.deck, self.deal] + self.suitStacks + self.cardStacks {
+        for stack in self.allStacks {
             stack.updateOutlineColor()
         }
     }

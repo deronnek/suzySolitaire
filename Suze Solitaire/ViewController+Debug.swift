@@ -111,7 +111,8 @@ extension ViewController {
         let winNow = UIAction(title: "Win Now", image: UIImage(systemName: "trophy")) { _ in
             self.winNow()
         }
-        var children: [UIMenuElement] = [almostWon, winNow]
+        // The almost-won table is a Suze one
+        var children: [UIMenuElement] = self.variant == .suze ? [almostWon, winNow] : [winNow]
         if !DebugAccess.isXcodeBuild {
             children.append(UIAction(title: "Lock Debug Menu", image: UIImage(systemName: "lock")) { _ in
                 UserDefaults.standard.removeObject(forKey: DebugAccess.unlockKey)
@@ -214,14 +215,23 @@ extension ViewController {
         guard !self.justWon else {
             return
         }
-        let stacks = [self.fub, self.deck, self.deal] + self.suitStacks + self.cardStacks
-        let cards = stacks.flatMap { $0?.cards ?? [] }
-        let started = self.suitStacks.compactMap { $0?.cards.first?.suit }
-        let suits = started + [cardSuit.Clubs, .Diamonds, .Hearts, .Spades].filter { !started.contains($0) }
-        let board = SavedGame.Board(fub: [], deck: [], deal: [], suitStacks: suits.map { suit in
-            // From the starter rank round to the one below it
-            cards.filter { $0.suit == suit }.sorted { ($0.rank - self.suitStackStarter + 13) % 13 < ($1.rank - self.suitStackStarter + 13) % 13 }.map { $0.view.tag }
-        }, cardStacks: [[], [], [], []])
+        let stacks = self.allStacks
+        let cards = stacks.flatMap { $0.cards }
+        var board: SavedGame.Board
+        if self.variant == .suze {
+            let started = self.suitStacks.compactMap { $0?.cards.first?.suit }
+            let suits = started + [cardSuit.Clubs, .Diamonds, .Hearts, .Spades].filter { !started.contains($0) }
+            board = SavedGame.Board(fub: [], deck: [], deal: [], suitStacks: suits.map { suit in
+                // From the starter rank round to the one below it
+                cards.filter { $0.suit == suit }.sorted { ($0.rank - self.suitStackStarter + 13) % 13 < ($1.rank - self.suitStackStarter + 13) % 13 }.map { $0.view.tag }
+            }, cardStacks: [[], [], [], []])
+        }
+        else {
+            // Each copy of each suit, Ace to King
+            let groups = Dictionary(grouping: cards.map { $0.view.tag }) { $0 / 13 }
+            board = SavedGame.Board(fub: [], deck: [], deal: [], suitStacks: groups.keys.sorted().map { groups[$0]!.sorted() },
+                                    cardStacks: self.cardStacks.map { _ in [] }, cells: self.cells.map { _ in [] }, hidden: self.cardStacks.map { _ in 0 })
+        }
         self.recordTurn()
         let frames = self.cardFrames()
         self.clearTable()

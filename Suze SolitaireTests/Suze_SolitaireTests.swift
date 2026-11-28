@@ -1040,11 +1040,30 @@ final class Suze_SolitaireTests: XCTestCase {
         return card
     }
 
+    // One of the table's stacks of type, not yet used by this test, holding just cards, since the rules read the table
     func stack(_ type: cardStackType, _ cards: [Card]) -> CardStack {
-        let stack = CardStack(type: type)
-        cards.forEach { stack.addCard(toadd: $0) }
+        let ofType: [CardStack?]
+        switch type {
+            case .cardstack: ofType = vc.cardStacks
+            case .suitstack: ofType = vc.suitStacks
+            case .cell:      ofType = vc.cells
+            case .fub:       ofType = [vc.fub]
+            case .deal:      ofType = [vc.deal]
+            case .deck:      ofType = [vc.deck]
+        }
+        let stack = ofType.compactMap { $0 }.first { candidate in !self.usedStacks.contains { $0 === candidate } }!
+        self.usedStacks.append(stack)
+        for card in stack.cards.reversed() {
+            card.cardParent = nil
+            stack.removeCard(toRemove: card)
+        }
+        for card in cards {
+            stack.addCard(toadd: card)
+            vc.viewTagToStack[card.view.tag] = stack
+        }
         return stack
     }
+    var usedStacks = [CardStack]()
 
     func accepts(_ card: Card, from source: CardStack, to destination: CardStack) -> Bool {
         vc.activeCard = card
@@ -1433,6 +1452,8 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(accepts(run.cards[0], from: run, to: target))
         let notRun = stack(.cardstack, [take(9, .Clubs), take(3, .Diamonds)])
         XCTAssertFalse(accepts(notRun.cards[0], from: notRun, to: target))
+        // Suze has only four lower stacks
+        self.usedStacks.removeAll()
         let sameColor = stack(.cardstack, [take(9, .Diamonds), take(8, .Hearts)])
         XCTAssertFalse(accepts(sameColor.cards[0], from: sameColor, to: stack(.cardstack, [take(10, .Clubs)])))
     }

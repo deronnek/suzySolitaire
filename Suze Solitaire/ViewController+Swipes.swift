@@ -40,7 +40,7 @@ extension ViewController {
 
     // The frames of the stacks in the column nearest the left edge, such as the deck and the first column of cards
     func leftmostStacks() -> [CGRect] {
-        let frames = ([self.fub, self.deck, self.deal] + self.suitStacks + self.cardStacks).compactMap { $0?.view.frame }
+        let frames = self.allStacks.map { $0.view.frame }
         guard let left = frames.map(\.minX).min() else {
             return []
         }
@@ -97,7 +97,7 @@ extension ViewController {
         let statusBar = self.view.window?.windowScene?.statusBarManager?.statusBarFrame.height ?? 0
         // The window's inset, since the view's counts the navigation bar, which the table doesn't show
         let top = max(statusBar, self.view.window?.safeAreaInsets.top ?? 0, 4)
-        let stacks = ([self.fub, self.deck, self.deal] + self.suitStacks + self.cardStacks).compactMap { $0?.view }
+        let stacks = self.allStacks.map { $0.view }
         let cardsTop = stacks.map { $0.frame.minY }.min() ?? top + 60
         let height = SwipePill.height
         let y = cardsTop - top >= height + 8 ? (top + cardsTop) / 2 : top + 4 + height / 2

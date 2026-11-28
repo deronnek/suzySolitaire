@@ -59,9 +59,9 @@ extension ViewController {
 
     // MARK: The game being played
 
-    // Cards put up this game, leaving out the one dealt to start the upper stacks
+    // Cards put up this game, leaving out the one Suze deals to start the upper stacks
     var cardsUpThisGame: Int {
-        return max(0, self.suitStacks.reduce(0) { $0 + ($1?.cards.count ?? 0) } - 1)
+        return max(0, self.suitStacks.reduce(0) { $0 + ($1?.cards.count ?? 0) } - (self.variant == .suze ? 1 : 0))
     }
 
     // How long this game has been played with the app open

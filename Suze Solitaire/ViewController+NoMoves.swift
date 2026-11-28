@@ -12,15 +12,6 @@ import UIKit
 // for a move.
 extension ViewController {
 
-    enum PlayState: Equatable {
-        // A card on the table can be played
-        case canPlay
-        // Only a card from further into the deck can be played
-        case needsDeal
-        // Nothing can be played, even going through the whole deck
-        case stuck
-    }
-
     static let showsNoMovesKey = "ShowsNoMoves"
     // How long the screen goes untouched, and cards undealt, before saying there's nothing to play
     static let noMovesBannerDelay: TimeInterval = 8
@@ -37,12 +28,7 @@ extension ViewController {
     }
 
     func playState() -> PlayState {
-        if self.tableHasMove() {
-            return .canPlay
-        }
-        let shown = self.deal?.cards.last
-        let laterDeals = self.cardsTheDeckWillDeal().filter { $0 !== shown }
-        return laterDeals.contains { self.hasDestination($0, from: .deal) } ? .needsDeal : .stuck
+        return self.table().playState()
     }
 
     // Whether a visible card can make a move that gets somewhere
@@ -50,86 +36,19 @@ extension ViewController {
         return self.findMove() != nil
     }
 
-    // A move of a visible card that gets somewhere.  Moving a run off a card it could equally sit on only swaps it
-    // between two matching cards, so it doesn't count unless the card under it can then go up.
+    // A move of a visible card that gets somewhere (see Table.findMove)
     func findMove() -> (card: Card, from: CardStack, to: CardStack)? {
-        for source in [self.fub, self.deal] {
-            if let source = source, let top = source.cards.last, let destination = self.destination(for: top, from: source) {
-                return (top, source, destination)
-            }
-        }
-        for case let source? in self.cardStacks {
-            for (i, card) in source.cards.enumerated() where self.isRun(from: card, in: source) {
-                let below = i > 0 ? source.cards[i - 1] : nil
-                let destinations = (i == source.cards.count - 1 ? self.suitStacks : []) + self.cardStacks
-                for case let destination? in destinations where destination !== source {
-                    guard self.canMove(card, from: source, to: destination, onTopOfCard: destination.cards.last) else {
-                        continue
-                    }
-                    if destination.stackType == .suitstack {
-                        return (card, source, self.upperStack(for: card, from: source) ?? destination)
-                    }
-                    if let below = below {
-                        // Uncovers a card that isn't part of the run, frees one to go up, or splits the run into an
-                        // empty stack, leaving a new card to build on
-                        let uncoversNewCard = !self.isRun(from: below, in: source)
-                        let belowCanGoUp = self.suitStacks.contains { self.destinationAccepts(below, from: .cardstack, to: $0!, onTopOfCard: $0!.cards.last) }
-                        if uncoversNewCard || belowCanGoUp || destination.cards.isEmpty {
-                            return (card, source, destination)
-                        }
-                    }
-                    else if !destination.cards.isEmpty {
-                        // Empties a lower stack
-                        return (card, source, destination)
-                    }
-                }
-            }
-        }
-        return nil
+        return self.table().findMove().flatMap(self.stackMove)
     }
 
     // Whether card, at the top of a stack of sourceType, could go to an upper or lower stack
     func hasDestination(_ card: Card, from sourceType: cardStackType) -> Bool {
-        return (self.suitStacks + self.cardStacks).contains { destination in
-            self.destinationAccepts(card, from: sourceType, to: destination!, onTopOfCard: destination!.cards.last)
-        }
+        return self.table().destination(for: self.playingCard(card), from: self.pile(sourceType)) != nil
     }
 
     // An upper or lower stack that card, at the top of source, could go to
     func destination(for card: Card, from source: CardStack) -> CardStack? {
-        if let upper = self.upperStack(for: card, from: source) {
-            return upper
-        }
-        return self.cardStacks.compactMap { $0 }.first { destination in
-            self.destinationAccepts(card, from: source.stackType, to: destination, onTopOfCard: destination.cards.last)
-        }
-    }
-
-    // The cards that will be on top of the deal as the deck is tapped through, turning it over once, without playing any
-    // (the same steps as tapDeck)
-    func cardsTheDeckWillDeal() -> [Card] {
-        var deck = self.deck?.cards ?? []
-        var deal = self.deal?.cards ?? []
-        var shown = [Card]()
-        let start = (deck.map { $0.view.tag }, deal.map { $0.view.tag })
-        for _ in 0...(2 * (deck.count + deal.count) + 2) {
-            if deck.isEmpty {
-                deck = deal.reversed()
-                deal = []
-            }
-            else {
-                for _ in 0..<min(3, deck.count) {
-                    deal.append(deck.removeLast())
-                }
-            }
-            if let top = deal.last {
-                shown.append(top)
-            }
-            if (deck.map { $0.view.tag }, deal.map { $0.view.tag }) == start {
-                break
-            }
-        }
-        return shown
+        return self.table().destination(for: self.playingCard(card), from: self.pile(source.stackType)).flatMap(self.stack(at:))
     }
 
     // forHint shows the banner even when it's turned off or the game was just dealt
@@ -168,9 +87,10 @@ extension ViewController {
         let banner: UIView
         if state == .needsDeal {
             let turnOver = self.deck?.cards.isEmpty ?? true
+            let dealing = self.variant == .spider ? "Deals a card onto every column" : self.variant == .klondike ? "Deals another card" : "Deals three more cards"
             banner = self.addBanner(message: message, buttonTitle: turnOver ? "Turn Over" : "Deal",
                                     symbol: turnOver ? "arrow.2.squarepath" : "rectangle.stack",
-                                    hint: turnOver ? "Turns the deal back over" : "Deals three more cards") { [unowned self] in
+                                    hint: turnOver ? "Turns the deal back over" : dealing) { [unowned self] in
                 self.tapDeck()
                 self.finishTurn()
             }

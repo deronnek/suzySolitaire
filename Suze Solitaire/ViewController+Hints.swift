@@ -34,7 +34,7 @@ extension ViewController {
             case .needsDeal:
                 // The deck's top card, or its outline when it's empty and needs turning over
                 self.wiggle([self.deck?.cards.last?.view ?? self.deck?.view].compactMap { $0 })
-                self.announce(self.deck?.cards.isEmpty ?? true ? "Turn the deck over" : "Deal more cards")
+                self.announce(self.deck?.cards.isEmpty ?? true ? "Turn the deck over" : self.variant == .spider ? "Deal a card onto every column" : "Deal more cards")
             default:
                 self.updateNoMovesBanner(forHint: true)
         }
@@ -82,7 +82,7 @@ extension ViewController {
         let dragged = self.view.convert(card.view.frame, from: superview)
         let reach   = dragged.width * ViewController.dropReach
         let center  = CGPoint(x: dragged.midX, y: dragged.midY)
-        let stacks  = (self.suitStacks + self.cardStacks).compactMap { $0 }
+        let stacks  = self.dropStacks
         let squarelyOn = stacks.first { $0 !== source && $0.view.frame.contains(center) }
         var best: (stack: CardStack, overlap: CGFloat)? = nil
         for target in stacks where target !== source {

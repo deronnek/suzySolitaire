@@ -183,6 +183,11 @@ class ViewController: UIViewController {
     var deck: CardStack? = nil
     // The stack containing previously drawn cards
     var deal: CardStack? = nil
+    // FreeCell's free cells
+    var cells = [CardStack]()
+    // Which game is on the table (see ViewController+Variants.swift), and how many suits Spider's was dealt with
+    var variant = ViewController.savedVariant
+    var tableSuits = 4
     
     // Allows us to quickly figure out which card was tapped
     var viewTagToCard  = [Int:Card?]()
@@ -247,30 +252,8 @@ class ViewController: UIViewController {
         }
         #endif
         if self.doInitTable {
-            if let saved = self.loadSavedGame() {
-                print("Restoring saved game")
-                self.score  = saved.score
-                self.wins   = saved.wins
-                self.losses = saved.losses
-                self.autoMoves = saved.autocomplete
-                self.restoreStats(from: saved, game: true)
-                if saved.board == nil || !self.restoreBoard(saved.board!, suitStackStarter: saved.suitStackStarter) {
-                    // The saved game had been won (or couldn't be read), so deal a new one
-                    self.score -= 45
-                    self.initTable()
-                    self.startGameStats()
-                }
-            }
-            else {
-                print("Initializing table")
-                self.score  = -45
-                self.wins   = 0
-                self.losses = 0
-                self.autoMoves = false
-                self.initTable()
-                self.startGameStats()
-            }
-            self.doInitTable = false;
+            self.loadGame()
+            self.doInitTable = false
         }
         self.redrawTable()
         self.updateNoMovesBanner()
@@ -303,6 +286,9 @@ class ViewController: UIViewController {
             var deal:       [Int]
             var suitStacks: [[Int]]
             var cardStacks: [[Int]]
+            // The other games' free cells, and how many cards at the bottom of each lower stack are face down
+            var cells:      [[Int]]? = nil
+            var hidden:     [Int]?   = nil
         }
         var score:            Int
         var wins:             Int
@@ -315,21 +301,31 @@ class ViewController: UIViewController {
         var stats:            GameStats? = nil
         var gameMoves:        Int?       = nil
         var gameSeconds:      Double?    = nil
+        // Which game, and how many suits Spider was dealt with; nil in Suze's, as they always were
+        var variant:          Variant?   = nil
+        var suits:            Int?       = nil
     }
     
     static var savedGameURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("SavedGame.json")
     
     // A snapshot of the game as it stands, or nil before the first deal
     func currentGame() -> SavedGame? {
-        guard let fub = self.fub, let deck = self.deck, let deal = self.deal else {
+        guard !self.suitStacks.isEmpty else {
             return nil
         }
-        let tags = { (stack: CardStack?) in stack!.cards.map { $0.view.tag } }
-        let board = SavedGame.Board(fub: tags(fub), deck: tags(deck), deal: tags(deal),
-                                    suitStacks: self.suitStacks.map(tags), cardStacks: self.cardStacks.map(tags))
+        let table = self.table()
+        let ids = { (cards: [PlayingCard]) in cards.map { $0.id } }
+        var board = SavedGame.Board(fub: ids(table.blind), deck: ids(table.deck), deal: ids(table.deal),
+                                    suitStacks: table.upper.map(ids), cardStacks: table.lower.map(ids))
+        let suze = self.variant == .suze
+        if !suze {
+            board.cells  = table.cells.map(ids)
+            board.hidden = table.hidden
+        }
         return SavedGame(score: self.score, wins: self.wins, losses: self.losses, autocomplete: self.autoMoves,
                          suitStackStarter: self.suitStackStarter, board: self.justWon ? nil : board,
-                         stats: self.stats, gameMoves: self.gameMoves, gameSeconds: self.gameElapsed)
+                         stats: self.stats, gameMoves: self.gameMoves, gameSeconds: self.gameElapsed,
+                         variant: suze ? nil : self.variant, suits: suze ? nil : self.tableSuits)
     }
     
     @objc func saveGame() {
@@ -337,7 +333,7 @@ class ViewController: UIViewController {
             return
         }
         do {
-            try JSONEncoder().encode(game).write(to: ViewController.savedGameURL, options: .atomic)
+            try JSONEncoder().encode(game).write(to: ViewController.savedGameURL(for: self.variant), options: .atomic)
         }
         catch {
             print("Failed to save game: \(error)")
@@ -345,14 +341,29 @@ class ViewController: UIViewController {
     }
     
     func loadSavedGame() -> SavedGame? {
-        guard let data = try? Data(contentsOf: ViewController.savedGameURL) else {
+        guard let data = try? Data(contentsOf: ViewController.savedGameURL(for: self.variant)) else {
             return nil
         }
         return try? JSONDecoder().decode(SavedGame.self, from: data)
     }
     
-    // Returns false if the saved board isn't a valid deal, in which case the caller should start a new table.
-    func restoreBoard(_ board: SavedGame.Board, suitStackStarter: Int) -> Bool {
+    // Returns false if the saved board isn't a valid deal, in which case the caller should start a new table.  suits is
+    // how many Spider was dealt with.
+    func restoreBoard(_ board: SavedGame.Board, suitStackStarter: Int, suits: Int? = nil) -> Bool {
+        if self.variant != .suze {
+            let cards = { (ids: [Int]) in ids.map(PlayingCard.init) }
+            let table = Table(blind: cards(board.fub), deck: cards(board.deck), deal: cards(board.deal),
+                              upper: board.suitStacks.map(cards), lower: board.cardStacks.map(cards), starter: suitStackStarter,
+                              variant: self.variant, cells: (board.cells ?? []).map(cards), hidden: board.hidden ?? [],
+                              suits: suits ?? self.tableSuits)
+            guard table.isValid else {
+                print("Saved board is invalid; ignoring it")
+                return false
+            }
+            self.canUndo = false
+            self.build(table)
+            return true
+        }
         let allTags = board.fub + board.deck + board.deal + board.suitStacks.joined() + board.cardStacks.joined()
         guard allTags.sorted() == Array(0..<52), board.suitStacks.count == 4, board.cardStacks.count == 4 else {
             print("Saved board is invalid; ignoring it")
@@ -441,20 +452,9 @@ class ViewController: UIViewController {
         return true
     }
 
-    // The upper stack card would go to, if any will take it.  A card starting a stack goes where the colors keep
-    // alternating across the upper stacks: the leftmost empty stack at odds with the fewest cards already up.
+    // The upper stack card would go to, if any will take it (see Table.upperFor)
     func upperStack(for card: Card, from sourceStack: CardStack) -> CardStack? {
-        let uppers = self.suitStacks.compactMap { $0 }
-        func conflicts(_ i: Int) -> Int {
-            return uppers.indices.filter { j in
-                guard let up = uppers[j].cards.first else {
-                    return false
-                }
-                return (up.color == card.color) != ((i - j) % 2 == 0)
-            }.count
-        }
-        let candidates = uppers.indices.filter { self.destinationAccepts(card, from: sourceStack.stackType, to: uppers[$0], onTopOfCard: uppers[$0].cards.last) }
-        return candidates.min { conflicts($0) < conflicts($1) }.map { uppers[$0] }
+        return self.table().upperFor(self.playingCard(card), from: self.pile(sourceStack.stackType)).flatMap(self.stack(at:))
     }
 
     
@@ -463,10 +463,14 @@ class ViewController: UIViewController {
         self.stopAutoMoves()
         self.cards.removeAll()
         
-        for viewContainer in [self.deck, self.deal, self.fub] + self.suitStacks + self.cardStacks {
-            viewContainer!.view.subviews.forEach({ $0.removeFromSuperview() })
-            viewContainer!.view.removeFromSuperview()
+        for viewContainer in self.allStacks {
+            viewContainer.view.subviews.forEach({ $0.removeFromSuperview() })
+            viewContainer.view.removeFromSuperview()
         }
+        self.cells.removeAll()
+        // The next table makes its own cards; Spider's has more than the others
+        self.viewTagToCard.removeAll()
+        self.viewTagToStack.removeAll()
     }
     
     @IBAction func startNewGameWithSender(sender: AnyObject) {
@@ -487,7 +491,10 @@ class ViewController: UIViewController {
             self.losses += 1
         }
         
-        self.score -= 45
+        // Only Suze plays for money
+        if self.variant == .suze {
+            self.score -= 45
+        }
         self.initTable()
         self.startGameStats()
         // MARK: Debug trivial table
@@ -496,7 +503,9 @@ class ViewController: UIViewController {
         self.redrawTable()
         self.lastTouchDate = Date()
         // Over the new table
-        self.floatOffScore("-$45", red: true)
+        if self.variant == .suze {
+            self.floatOffScore("-$45", red: true)
+        }
         print("Found \(self.suitStacks.count) suitstacks")
         
         self.gameBeforeNewGame = nil
@@ -511,6 +520,12 @@ class ViewController: UIViewController {
     @IBAction func undoMove(_ sender: Any) {
         self.stopAutoMoves()
         if self.hasUnlimitedUndo {
+            self.undoTurn()
+            return
+        }
+        if self.variant != .suze {
+            // The free undo brings back the table from before the last turn, or the game New Game replaced
+            self.canUndo = false
             self.undoTurn()
             return
         }
@@ -552,6 +567,7 @@ class ViewController: UIViewController {
         let countBefore = destination.cards.count
         self.moveCardBetweenStacks(cardToMove: card, sourceStack: source, destinationStack: destination)
         self.lastMove = (Array(destination.cards[countBefore...]), source, destination)
+        self.settleTable()
         self.countMove()
         self.deckTaps = 0
         self.gameBeforeNewGame = nil
@@ -663,6 +679,10 @@ class ViewController: UIViewController {
         guard self.cards.count == 0 else {
             // We already have cards.  This should never happen.
             print("Bailing from initTable: cards count: \(self.cards.count)")
+            return
+        }
+        if self.variant != .suze {
+            self.build(Table.deal(self.variant, suits: self.spiderSuits))
             return
         }
         
@@ -830,7 +850,7 @@ class ViewController: UIViewController {
     */
 
     func redrawTable() {
-        guard self.fub != nil else {
+        guard !self.suitStacks.isEmpty else {
             // No table yet
             return
         }
@@ -851,6 +871,15 @@ class ViewController: UIViewController {
         // (Split View, Slide Over, Stage Manager, a folded Duo) use the compact layout.
         let isPad = self.roomyTable
         self.updateCardFaces()
+        if self.variant != .suze {
+            let left  = landscape ? (strip ? safe.left + 16 : (controls.newGame?.maxX ?? safe.left) + 16) : controls.newGame?.minX ?? safe.left + 16
+            let right = landscape ? (strip ? bounds.width - safe.right - 16 : (controls.undo?.minX ?? bounds.width - safe.right) - 16)
+                                  : controls.undo?.maxX ?? bounds.width - safe.right - 16
+            let top   = landscape ? (strip ? safe.top + 16 : controls.undo?.minY ?? barBottom) : barBottom
+            self.layOutPatience(left: left, right: right, top: top, tableBottom: tableBottom, landscape: landscape, roomy: isPad)
+            self.updateAccessibility()
+            return
+        }
         
         var cardWidth, cardHeight: CGFloat
         var fubPoint, deckPoint, dealPoint: CGPoint
@@ -956,8 +985,9 @@ class ViewController: UIViewController {
         if viewTapped!.isKind(of:UIImageView.self) {
             let card  = self.viewTagToCard[viewTapped!.tag]!
             let stack = self.viewTagToStack[viewTapped!.tag]!
-            // Cards under the top of the blind and deal can't be played, and picking one up would drag the blank cards above it
-            if (stack?.stackType == .fub || stack?.stackType == .deal) && card !== stack?.cards.last {
+            // Cards under the top of the blind and deal can't be played, and picking one up would drag the blank cards above it;
+            // nor can face-down cards, or in the other games cards that couldn't move with the ones on top of them
+            if (stack?.stackType == .fub || stack?.stackType == .deal) && card !== stack?.cards.last || !self.canPickUp(card!, in: stack!) {
                 self.activeCard = nil
             }
             else {
@@ -973,7 +1003,7 @@ class ViewController: UIViewController {
         else {
             self.activeCard = nil
             // The table itself or an empty stack's outline, not a banner
-            let stackViews = ([self.fub, self.deck, self.deal] + self.suitStacks + self.cardStacks).compactMap { $0?.view }
+            let stackViews = self.allStacks.map { $0.view }
             if viewTapped === self.view || stackViews.contains(where: { $0 === viewTapped }) {
                 self.tableTapStart = point
             }
@@ -1068,7 +1098,7 @@ class ViewController: UIViewController {
             if droppedOnCardStack!.stackType == .deck && (self.deck!.cards.isEmpty || self.activeCardSourceStack?.stackType == .deck) {
                 self.tapDeck()
             }
-            else if(droppedOnCardStack?.stackType == .cardstack || droppedOnCardStack?.stackType == .suitstack) {
+            else if(droppedOnCardStack?.stackType == .cardstack || droppedOnCardStack?.stackType == .suitstack || droppedOnCardStack?.stackType == .cell) {
                 let droppedOnCard = droppedOnCardStack!.cards.last
                 if self.acceptCardMove(sourceStack: self.activeCardSourceStack!, destinationStack: droppedOnCardStack!, onTopOfCard: droppedOnCard) {
                     self.performMove(card: self.activeCard!, from: self.activeCardSourceStack!, to: droppedOnCardStack!)
@@ -1113,6 +1143,10 @@ class ViewController: UIViewController {
     
     // Deals up to three cards from the deck, or turns the deal back over when the deck is empty
     func tapDeck() {
+        if self.variant != .suze {
+            self.dealPatience()
+            return
+        }
         self.recordTurn()
         let frames = self.cardFrames()
         let shown  = self.deal?.cards.last
@@ -1177,7 +1211,8 @@ class ViewController: UIViewController {
     // Everything that happens after the player moves: automatic moves, layout, and checking for a win
     func finishTurn() {
         // A card put up once every card is out on the table: the rest follow it up, one by one
-        if !self.finishingWin, self.lastMove?.to.stackType == .suitstack, self.winIsCertain() {
+        // In the other games any move can leave nothing to do but put them up, such as turning the last face-down card
+        if !self.finishingWin, self.lastMove?.to.stackType == .suitstack || self.variant != .suze && self.lastMove != nil, self.winIsCertain() {
             self.finishWin()
             return
         }
@@ -1190,74 +1225,19 @@ class ViewController: UIViewController {
         self.updateNoMovesBanner()
     }
     
+    // The stack a card being dragged overlaps
     func findStackUnderHover(hover: UIImageView) -> CardStack? {
-        // Get the coordinates of hover relative to its stack (its super view)
-        let hoverSuperview = hover.superview
-        
-        // Get the coordinates of hover relative to the main view
-        let hoverMainViewRect  = self.view.convert(hover.frame, from:hoverSuperview);
-        
-        
-        for cs in self.cardStacks {
-            if CGRectIntersectsRect(cs!.view.frame, hoverMainViewRect) {
-                return cs
-            }
-        }
-        
-        for cs in self.suitStacks {
-            if CGRectIntersectsRect(cs!.view.frame, hoverMainViewRect) {
-                return cs
-            }
-        }
-        
-        if CGRectIntersectsRect(self.deck!.view.frame, hoverMainViewRect) {
-            return self.deck
-        }
-        
-        if CGRectIntersectsRect(self.deal!.view.frame, hoverMainViewRect) {
-            return self.deal
-        }
-        
-        if CGRectIntersectsRect(self.fub!.view.frame, hoverMainViewRect) {
-            return self.fub
-        }
-        
-        return nil
+        let hoverMainViewRect = self.view.convert(hover.frame, from: hover.superview)
+        return self.stacksToFind.first { $0.view.frame.intersects(hoverMainViewRect) }
     }
     
     func findActiveStack(point: CGPoint) -> CardStack? {
-        
-        for cs in self.cardStacks {
-            if(CGRectContainsPoint(cs!.view.frame, point))
-            {
-                return cs
-            }
-        }
-        
-        for cs in self.suitStacks {
-            if(CGRectContainsPoint(cs!.view.frame, point))
-            {
-                return cs
-            }
-        }
-        
-        if(CGRectContainsPoint(self.deck!.view.frame, point))
-        {
-            return self.deck
-        }
-        
-        if(CGRectContainsPoint(self.deal!.view.frame, point))
-        {
-            return self.deal
-        }
-        
-        if(CGRectContainsPoint(self.fub!.view.frame, point))
-        {
-            return self.fub
-        }
-        
-        return nil;
+        return self.stacksToFind.first { $0.view.frame.contains(point) }
+    }
 
+    // The order findStackUnderHover and findActiveStack look through the stacks
+    var stacksToFind: [CardStack] {
+        return (self.cardStacks + self.suitStacks).compactMap { $0 } + self.cells + [self.deck, self.deal, self.fub].compactMap { $0 }
     }
     
     // Wins once every card is up
@@ -1269,11 +1249,11 @@ class ViewController: UIViewController {
 
     func runVictory() {
         if !self.justWon {
-            self.announce("You won! $250")
+            self.announce(self.variant == .suze ? "You won! $250" : "You won!")
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             self.activeCard = nil
             self.recordGame(won: true)
-            self.score += 250
+            self.score += self.variant == .suze ? 250 : 0
             self.wins += 1
             // A won game is over, so there's nothing to go back to
             self.undoHistory.removeAll()
@@ -1284,97 +1264,50 @@ class ViewController: UIViewController {
         self.justWon = true
     }
     
-    // This function checks to see if an attempted card move is valid
-    // Whether card and the ones on top of it alternate colors and count down, as the lower stacks require
+    // Whether card and the ones on top of it can move together, as the rules say (see Table.isRun)
     func isRun(from card: Card, in stack: CardStack) -> Bool {
-        guard let start = stack.cards.firstIndex(of: card) else {
+        guard let spot = self.spot(of: stack), let index = stack.cards.firstIndex(of: card) else {
             return false
         }
-        let run = stack.cards[start...]
-        return zip(run, run.dropFirst()).allSatisfy { lower, upper in
-            upper.color != lower.color && (upper.rank == lower.rank - 1 || (upper.rank == 13 && lower.rank == 1))
+        return self.table().isRun(spot, index)
+    }
+
+    // Whether card can be picked up: face up, and the top card or the start of cards that move together
+    func canPickUp(_ card: Card, in stack: CardStack) -> Bool {
+        guard self.variant != .suze, let spot = self.spot(of: stack), let index = stack.cards.firstIndex(of: card) else {
+            return true
         }
+        let table = self.table()
+        return spot.pile == .deck || table.isFaceUp(spot, index) && (index == stack.cards.count - 1 || spot.pile == .lower && table.isRun(spot, index))
     }
     
-    // Whether activeCard (and any cards on top of it) can move onto destinationStack, adding $5 if it's going to an upper stack
+    // Whether activeCard (and any cards on top of it) can move onto destinationStack, adding $5 in Suze if it's going to
+    // an upper stack
     func acceptCardMove(sourceStack: CardStack, destinationStack: CardStack, onTopOfCard: Card?) -> Bool {
         guard let card = self.activeCard, self.canMove(card, from: sourceStack, to: destinationStack, onTopOfCard: onTopOfCard) else {
             return false
         }
-        if destinationStack.stackType == .suitstack {
+        if destinationStack.stackType == .suitstack && self.variant == .suze {
             self.score += 5
         }
         return true
     }
     
+    // Whether card, with the cards on top of it, can move from sourceStack to destinationStack (see Table.canMove)
     func canMove(_ card: Card, from sourceStack: CardStack, to destinationStack: CardStack, onTopOfCard: Card?) -> Bool {
-        // Cards on top of the one picked up go with it.  Only the top card can leave the blind or deal, a single card at a
-        // time goes to an upper stack, and runs only move between lower stacks.
-        if card !== sourceStack.cards.last {
-            if sourceStack.stackType != .cardstack || destinationStack.stackType != .cardstack || !self.isRun(from: card, in: sourceStack) {
-                return false
-            }
-        }
-        if sourceStack === destinationStack {
+        guard let from = self.spot(of: sourceStack), let to = self.spot(of: destinationStack),
+              let index = sourceStack.cards.firstIndex(of: card) else {
             return false
         }
-        return self.destinationAccepts(card, from: sourceStack.stackType, to: destinationStack, onTopOfCard: onTopOfCard)
+        return self.table().canMove(from, index, to: to)
     }
     
-    // The rules for what each stack takes, given the card that would go on top of it
+    // Whether destinationStack takes card from a stack of sourceType on top (see Table.accepts)
     func destinationAccepts(_ card: Card, from sourceType: cardStackType, to destinationStack: CardStack, onTopOfCard: Card?) -> Bool {
-        if sourceType == .suitstack || sourceType == .deck {
+        guard let to = self.spot(of: destinationStack) else {
             return false
         }
-        
-        if destinationStack.stackType == .deal {
-            return false
-        }
-        
-        if destinationStack.stackType == .deck {
-            return false
-        }
-        
-        if destinationStack.stackType == .suitstack {
-            if destinationStack.cards.isEmpty && card.rank == self.suitStackStarter {
-                return true
-            }
-            // Corner cases
-            if let onTopOfCardRank = onTopOfCard?.rank {
-                if(!destinationStack.cards.isEmpty && (card.suit == onTopOfCard!.suit) && (card.rank == onTopOfCardRank+1 || (card.rank == 1 && onTopOfCardRank == 13))) {
-                        return true
-                }
-            }
-        }
-
-        if destinationStack.stackType == .cardstack {
-            if destinationStack.cards.isEmpty {
-                if sourceType == .fub {
-                    // until the face up blind is empty, allow cards from the fub to fill empty spaces
-                    return true
-                }
-                else if self.fub!.cards.isEmpty {
-                    // face up blind is empty; only allow cards of the appropriate rank
-                    // suit stack starter minus one, or king if ace is starter
-                    if card.rank == self.suitStackStarter-1 || (self.suitStackStarter == 1 && card.rank == 13) {
-                        return true
-                    }
-                }
-            }
-            else if(sourceType == .fub || sourceType == .cardstack || sourceType == .deal) {
-                if let onTopOfCardColor = onTopOfCard?.color {
-                    if(card.color == onTopOfCardColor) {
-                    return false
-                    }
-                }
-                if let onTopOfCardRank = onTopOfCard?.rank {
-                    if(card.rank == onTopOfCardRank-1 || (card.rank == 13 && onTopOfCardRank == 1)) {
-                        return true
-                    }
-                }
-            }
-        }
-        return false
+        return self.table().accepts(self.playingCard(card), from: self.pile(sourceType), to: to)
     }
     
     @discardableResult

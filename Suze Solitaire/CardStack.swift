@@ -15,6 +15,8 @@ enum cardStackType {
     case cardstack
     case deck
     case deal
+    // FreeCell's free cells
+    case cell
     
     func simpleDescription() -> String {
         switch self {
@@ -28,6 +30,8 @@ enum cardStackType {
                 return "deck"
             case .deal:
                 return "deal"
+            case .cell:
+                return "cell"
         }
     }
 }
@@ -41,6 +45,12 @@ class CardStack: NSObject {
         }
     }
     var stackType = cardStackType.cardstack
+    // How many cards at the bottom are face down (Klondike and Spider's lower stacks), and whether the cards sit squarely
+    // on each other rather than fanning (the other games' upper stacks and deal)
+    var hidden = 0
+    var squared = false
+    // How much closer face-down cards sit than face-up ones
+    static let hiddenSliceFraction = 0.4
     var cardSliceHeight = 30
     // The fan spacing when there's room; resize squeezes cardSliceHeight below this so tall stacks still fit
     var baseSliceHeight = 30
@@ -79,7 +89,7 @@ class CardStack: NSObject {
             case .fub, .deal:
                 self.cardSliceHeight = CardStack.fannedSliceHeight
                 self.baseSliceHeight = CardStack.fannedSliceHeight
-            case .deck, .cardstack, .suitstack:
+            case .deck, .cardstack, .suitstack, .cell:
                 break // default value is fine for these
         }
         self.stackType = type
@@ -115,44 +125,37 @@ class CardStack: NSObject {
             self.baseSliceHeight = compact ? Int(Double(cardHeight)/2.5) : 30
         }
         self.cardSliceHeight = self.baseSliceHeight
-        if let maxHeight = maxHeight, self.cards.count > 1, self.stackType == .cardstack || self.stackType == .fub || self.stackType == .deal {
-            self.cardSliceHeight = max(2, min(self.baseSliceHeight, (maxHeight - cardHeight) / (self.cards.count - 1)))
+        if let maxHeight = maxHeight, self.cards.count > 1, !self.squared, self.stackType == .cardstack || self.stackType == .fub || self.stackType == .deal {
+            // Each face-down card takes a fraction of a face-up one's room
+            let steps = Double(self.cards.count - 1 - self.hidden) + Double(self.hidden) * CardStack.hiddenSliceFraction
+            self.cardSliceHeight = max(2, min(self.baseSliceHeight, Int(Double(maxHeight - cardHeight) / steps)))
         }
-        switch self.stackType {
-            case .deck:
-                rect.size.height = CGFloat(cardHeight)
-            case .deal, .fub, .cardstack:
-                // An empty stack still gets a full card-sized outline
-                rect.size.height = CGFloat(cardHeight + max(self.cards.count-1, 0)*self.cardSliceHeight)
-            case .suitstack:
-                if self.cards.count > 1 {
-                    rect.size.height = CGFloat(cardHeight + self.cardSliceHeight)
-                }
-                else {
-                    rect.size.height = CGFloat(cardHeight)
-                }
-        }
-        
+        // An empty stack still gets a full card-sized outline
+        rect.size.height = CGFloat(cardHeight + self.offset(max(self.cards.count - 1, 0)))
         self.view.frame = rect
         
-        var y = 0
         for i in 0..<self.cards.count {
-            y = 0
-            switch self.stackType {
-                case .cardstack, .fub, .deal:
-                    y = i*self.cardSliceHeight
-                case .suitstack:
-                    if i > 0 {
-                        y = self.cardSliceHeight
-                    }
-                case .deck:
-                    y = 0
-                
-            }
-            self.cards[i].resize(point: CGPoint(x: 0, y: y), width: width, height: cardHeight)
+            self.cards[i].resize(point: CGPoint(x: 0, y: self.offset(i)), width: width, height: cardHeight)
             self.cards[i].savedCap = self.cardSliceHeight
         }
         self.updateShadows()
+    }
+
+    // How far down the stack card i sits: fanned, face-down cards closer, or in an upper stack with the card under the top
+    // one peeking out, unless the stack is squared
+    func offset(_ i: Int) -> Int {
+        if self.squared {
+            return 0
+        }
+        switch self.stackType {
+            case .cardstack, .fub, .deal:
+                let down = Int(Double(self.cardSliceHeight) * CardStack.hiddenSliceFraction)
+                return min(i, self.hidden) * down + max(0, i - self.hidden) * self.cardSliceHeight
+            case .suitstack:
+                return i > 0 ? self.cardSliceHeight : 0
+            case .deck, .cell:
+                return 0
+        }
     }
 
     // Only the top card of the blind and deal can be played, so the ones under it show blank faces.  While the top
@@ -182,8 +185,8 @@ class CardStack: NSObject {
     // outline the whole stack
     func updateShadows() {
         let shadowed: (Int) -> Bool
-        switch self.stackType {
-            case .deck:
+        switch self.squared ? .deck : self.stackType {
+            case .deck, .cell:
                 // The cards sit exactly on top of each other
                 shadowed = { $0 == self.cards.count - 1 }
             case .fub, .deal:
@@ -212,7 +215,7 @@ class CardStack: NSObject {
         var pos = CGPoint()
         pos.x   = 0
         
-        if self.stackType == .deck {
+        if self.stackType == .deck || self.cards.count < self.hidden {
             toadd.view.image = toadd.backImage
         }
         else {
