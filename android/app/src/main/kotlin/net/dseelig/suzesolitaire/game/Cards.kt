@@ -6,15 +6,18 @@ enum class Suit {
     val isRed: Boolean get() = this == Diamonds || this == Hearts
 }
 
-// One of the 52 cards, numbered as the iOS app numbers them (Clubs, Diamonds, Hearts, then Spades, Ace to King), so a
-// saved game means the same thing on both
+// A card, numbered as the iOS app numbers them (Clubs, Diamonds, Hearts, then Spades, Ace to King), so a saved game
+// means the same thing on both.  Spider plays with more than one deck, whose cards go on counting past 51: each card
+// is the same as the card face below 52 it's a copy of.
 @JvmInline
 value class Card(val id: Int) {
     init {
-        require(id in 0 until 52) { "No card $id" }
+        require(id >= 0) { "No card $id" }
     }
 
-    val suit: Suit get() = Suit.entries[id / 13]
+    // Which of the 52 faces it shows
+    val face: Int get() = id % 52
+    val suit: Suit get() = Suit.entries[face / 13]
     // Ace is 1, King is 13
     val rank: Int get() = id % 13 + 1
     val isRed: Boolean get() = suit.isRed
@@ -37,6 +40,6 @@ value class Card(val id: Int) {
     companion object {
         val all: List<Card> = (0 until 52).map(::Card)
 
-        fun of(rank: Int, suit: Suit) = Card(suit.ordinal * 13 + rank - 1)
+        fun of(rank: Int, suit: Suit, copy: Int = 0) = Card(copy * 52 + suit.ordinal * 13 + rank - 1)
     }
 }

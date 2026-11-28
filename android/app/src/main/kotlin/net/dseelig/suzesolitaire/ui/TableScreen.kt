@@ -100,7 +100,8 @@ fun TableScreen(vm: GameViewModel, onHowToPlay: () -> Unit, onStats: () -> Unit,
             Insets(safe.getLeft(this, direction).toDp().value, safe.getTop(this).toDp().value,
                 safe.getRight(this, direction).toDp().value, safe.getBottom(this).toDp().value)
         }
-        val layout = remember(maxWidth, maxHeight, insets) { TableLayout(maxWidth.value, maxHeight.value, insets) }
+        val variant = vm.game.table.variant
+        val layout = remember(maxWidth, maxHeight, insets, variant) { TableLayout(maxWidth.value, maxHeight.value, insets, variant) }
         Table(vm, layout)
         Controls(vm, layout, onHowToPlay, onStats, onChooseCardBack)
         StackSemantics(vm, layout)
@@ -127,14 +128,14 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
         }
     }
 
-    val placed = if (game.won) Placement.victory(layout) else Placement.place(game.table, layout, drag?.let { it.from to it.index })
+    val placed = if (game.won) Placement.victory(game.table, layout) else Placement.place(game.table, layout, drag?.let { it.from to it.index })
     // The corners of the faces showing, which the backs, outlines and shadows follow
     val cornerFraction = cardFaces.cornerFraction
     val corner = RoundedCornerShape((layout.cardWidth * cornerFraction).dp)
 
     // Outlines of the stacks' spots, under the cards, so they show when the cards move off them
     if (!game.won) {
-        for (spot in Spot.all) {
+        for (spot in game.table.spots) {
             val box = layout.outline(spot)
             Box(Modifier
                 .offset(box.left.dp, box.top.dp)
@@ -198,7 +199,7 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
         val faceArt = faces
         val image = when {
             faceArt == null -> null
-            p.faceUp -> faceArt.faces[p.card.id]
+            p.faceUp -> faceArt.faces[p.card.face]
             else -> faceArt.back
         }
         val shake = if (p.card in hinted || (vm.hint?.deck == true && p.spot.pile == Pile.Deck && p.index == game.table.deck.lastIndex)) wiggle.value else 0f
@@ -226,7 +227,7 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
     val target = drag?.target
     if (target != null && vm.highlightsDrops) {
         val cards = game.table.cards(target)
-        val box = if (cards.isEmpty()) layout.outline(target) else layout.cardBox(target, cards.lastIndex, cards.size)
+        val box = if (cards.isEmpty()) layout.outline(target) else layout.cardBox(target, cards.lastIndex, cards.size, game.table.hiddenIn(target))
         Box(Modifier
             .offset((box.left - 2).dp, (box.top - 2).dp)
             .size((box.width + 4).dp, (box.height + 4).dp)
@@ -252,8 +253,8 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
                 val start = Offset(down.position.x.toDp().value, down.position.y.toDp().value)
                 val hit = currentPlaced.filter { it.box.contains(start.x, start.y) }.maxByOrNull { it.z }
                 val table = vm.game.table
-                // Cards under the top of the blind and deal can't be played, and the deck only deals
-                val canPick = hit != null && hit.spot.pile != Pile.Deck &&
+                // Cards under the top of the blind and deal can't be played, nor face-down cards, and the deck only deals
+                val canPick = hit != null && hit.spot.pile != Pile.Deck && hit.faceUp &&
                     !((hit.spot.pile == Pile.Blind || hit.spot.pile == Pile.Deal) && hit.index != table.cards(hit.spot).lastIndex) &&
                     !(hit.spot.pile == Pile.Upper)
                 if (canPick) {
@@ -341,16 +342,16 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
 private fun dropTarget(vm: GameViewModel, layout: TableLayout, from: Spot, index: Int, offset: Offset): Spot? {
     val table = vm.game.table
     val count = table.cards(from).size
-    val start = layout.cardBox(from, index, count)
+    val start = layout.cardBox(from, index, count, table.hiddenIn(from))
     val dragged = Box(start.left + offset.x, start.top + offset.y, start.width, start.height)
     val reach = dragged.width * 0.25f
-    val stacks = (Spot.uppers + Spot.lowers).filter { it != from }
-    val squarelyOn = stacks.firstOrNull { layout.stackBox(it, table.cards(it).size).contains(dragged.centerX, dragged.centerY) }
+    val stacks = (table.upperSpots + table.lowerSpots + table.cellSpots).filter { it != from }
+    val squarelyOn = stacks.firstOrNull { layout.stackBox(it, table.cards(it).size, table.hiddenIn(it)).contains(dragged.centerX, dragged.centerY) }
     var best: Spot? = null
     var bestArea = 0f
     for (target in stacks) {
         val margin = if (squarelyOn == null || squarelyOn == target) reach else 0f
-        val area = layout.stackBox(target, table.cards(target).size).let { b ->
+        val area = layout.stackBox(target, table.cards(target).size, table.hiddenIn(target)).let { b ->
             val l = max(b.left - margin, dragged.left)
             val r = min(b.right + margin, dragged.right)
             val t = max(b.top - margin, dragged.top)

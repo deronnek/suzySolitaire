@@ -5,11 +5,13 @@ import org.json.JSONObject
 
 // The saved game, in the same JSON as the iOS app's SavedGame.json: the record and stats, the Auto Moves setting, and the
 // table, with each stack listing its cards bottom to top by number (see Card).  A won game saves only the record and
-// stats, and the next launch deals a new game.  Games saved before stats were kept have none, nor moves or time.
+// stats, and the next launch deals a new game.  Games saved before stats were kept have none, nor moves or time.  The
+// other games add which game it is, their free cells, how many cards are face down in each lower stack, and Spider's
+// suits; Suze's leave them out, as the iOS app does.
 object SavedGame {
 
     data class Loaded(val game: Game?, val score: Int, val wins: Int, val losses: Int, val autoMoves: Boolean,
-                      val stats: GameStats = GameStats())
+                      val stats: GameStats = GameStats(), val variant: Variant = Variant.Suze, val suits: Int = 4)
 
     fun encode(game: Game, autoMoves: Boolean): String {
         val json = JSONObject()
@@ -21,14 +23,21 @@ object SavedGame {
             .put("stats", encode(game.stats))
             .put("gameMoves", game.moves)
             .put("gameSeconds", game.seconds)
+        val table = game.table
+        if (table.variant != Variant.Suze) {
+            json.put("game", table.variant.name).put("suits", table.suits)
+        }
         if (!game.won) {
-            val table = game.table
-            json.put("board", JSONObject()
+            val board = JSONObject()
                 .put("fub", ids(table.blind))
                 .put("deck", ids(table.deck))
                 .put("deal", ids(table.deal))
                 .put("suitStacks", JSONArray(table.upper.map(::ids)))
-                .put("cardStacks", JSONArray(table.lower.map(::ids))))
+                .put("cardStacks", JSONArray(table.lower.map(::ids)))
+            if (table.variant != Variant.Suze) {
+                board.put("cells", JSONArray(table.cells.map(::ids))).put("hidden", JSONArray(table.hidden))
+            }
+            json.put("board", board)
         }
         return json.toString()
     }
@@ -41,6 +50,8 @@ object SavedGame {
         val wins = json.getInt("wins")
         val losses = json.getInt("losses")
         val board = json.optJSONObject("board")
+        val variant = json.optString("game").let { name -> Variant.entries.firstOrNull { it.name == name } } ?: Variant.Suze
+        val suits = json.optInt("suits", 4)
         val table = board?.let {
             Table(
                 blind = cards(it.getJSONArray("fub")),
@@ -49,13 +60,17 @@ object SavedGame {
                 upper = stacks(it.getJSONArray("suitStacks")),
                 lower = stacks(it.getJSONArray("cardStacks")),
                 starter = json.getInt("suitStackStarter"),
+                variant = variant,
+                cells = it.optJSONArray("cells")?.let(::stacks) ?: emptyList(),
+                hidden = it.optJSONArray("hidden")?.let { array -> (0 until array.length()).map(array::getInt) } ?: emptyList(),
+                suits = suits,
             )
         }?.takeIf { it.isValid }
         val stats = json.optJSONObject("stats")?.let(::decodeStats) ?: GameStats()
         val moves = if (json.has("gameMoves")) json.getInt("gameMoves") else null
         val seconds = json.optDouble("gameSeconds", 0.0)
         Loaded(table?.let { Game(it, score, wins, losses, stats = stats, moves = moves, seconds = seconds) }, score, wins, losses,
-               json.optBoolean("autocomplete"), stats)
+               json.optBoolean("autocomplete"), stats, variant, suits)
     }
     catch (_: Exception) {
         null

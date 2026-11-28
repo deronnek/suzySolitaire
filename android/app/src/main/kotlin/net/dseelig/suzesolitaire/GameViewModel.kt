@@ -31,6 +31,8 @@ import net.dseelig.suzesolitaire.game.SavedGame
 import net.dseelig.suzesolitaire.game.Session
 import net.dseelig.suzesolitaire.game.Spot
 import net.dseelig.suzesolitaire.game.Table
+import net.dseelig.suzesolitaire.game.Variant
+import net.dseelig.suzesolitaire.game.deal
 import net.dseelig.suzesolitaire.game.WinnableDeals
 import net.dseelig.suzesolitaire.store.PlayUpgradeStore
 import net.dseelig.suzesolitaire.store.PurchaseOutcome
@@ -47,17 +49,25 @@ data class Notice(val title: String, val message: String)
 // A card (and the cards on top of it) Hint points at, or the deck; changes each time so the same hint can wiggle again
 data class HintTarget(val cards: List<Card>, val deck: Boolean, val serial: Int)
 
-// The game, its settings and the Unlimited Undo purchase, kept across rotation and resizing.  The game is saved after
-// every turn, so nothing is lost if Android stops the app in the background.
+// The game, its settings and the Unlimited Undo purchase, kept across rotation and resizing.  Each kind of game (see
+// Variant) is kept apart, with its own record and stats, and saved after every turn, so nothing is lost if Android stops
+// the app in the background or the player switches to another kind and back.
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private val savedGameFile = File(application.filesDir, "SavedGame.json")
     val customBackFile = File(application.filesDir, "CardBack.png")
 
     val store: UpgradeStore = storeFactory(application, viewModelScope)
 
-    private val session: Session
+    // The kind of game being played, and each kind's game, once it's been played
+    var variant by mutableStateOf(prefs.getString(VARIANT, null)?.let { name -> Variant.entries.firstOrNull { it.name == name } } ?: Variant.Suze)
+        private set
+    private val sessions = mutableMapOf<Variant, Session>()
+    private var session: Session
+    // How many suits Spider deals with, from its next new game
+    var spiderSuits by mutableIntStateOf(prefs.getInt(SPIDER_SUITS, 1))
+        private set
+    private var appOpen = false
 
     var game by mutableStateOf(Game.first())
         private set
@@ -114,9 +124,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     var selection by mutableStateOf<Pair<Spot, Int>?>(null)
         private set
 
-    // What loadSavedGame found, for init
-    private var autoMovesFromSave = false
-    private var restored: SavedGame.Loaded? = null
 
     // When the player last touched the screen or cards were dealt, which the no-moves banner waits a few seconds after
     private var lastTouchAt = System.currentTimeMillis()
@@ -125,22 +132,64 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var serial = 0
 
     init {
-        val loaded = loadSavedGame()
-        session = Session(loaded ?: Game.first(), autoMoves = autoMovesFromSave)
-        if (loaded == null) {
-            restored?.let {
-                // The saved game had been won (or couldn't be read), so deal a new one
-                session.restore(Game(Table.deal(Card.all.shuffled()), it.score - Game.GAME_COST, it.wins, it.losses, stats = it.stats))
-            }
-        }
+        session = session(variant)
         viewModelScope.launch {
             store.state.collect {
-                session.unlimitedUndo = it.owned
+                for (each in sessions.values) {
+                    each.unlimitedUndo = it.owned
+                }
                 publish(save = false)
             }
         }
         publish(save = false)
     }
+
+    // The game of variant, from its save if it has one
+    private fun session(variant: Variant): Session = sessions.getOrPut(variant) {
+        val loaded = runCatching { savedGameFile(variant).readText() }.getOrNull()?.let(SavedGame::decode)
+        val session = Session(loaded?.game ?: Game.first(variant, suits = spiderSuits), autoMoves = loaded?.autoMoves ?: false)
+        if (loaded != null && loaded.game == null) {
+            // The saved game had been won (or couldn't be read), so deal a new one
+            val cost = if (variant == Variant.Suze) Game.GAME_COST else 0
+            val table = if (variant == Variant.Suze) Table.deal(Card.all.shuffled()) else Table.deal(variant, Random.Default, spiderSuits)
+            session.restore(Game(table, loaded.score - cost, loaded.wins, loaded.losses, stats = loaded.stats))
+        }
+        session.unlimitedUndo = store.state.value.owned
+        session
+    }
+
+    // MARK: Games
+
+    // Switches to the kind of game picked in the menu's Game submenu, picking up where it was left
+    fun pickVariant(variant: Variant) {
+        if (variant == this.variant || finishing) {
+            return
+        }
+        stopAutoMoves()
+        save()
+        session.pauseClock()
+        val autoMoves = session.autoMoves
+        this.variant = variant
+        prefs.edit().putString(VARIANT, variant.name).apply()
+        session = session(variant)
+        session.autoMoves = autoMoves
+        if (appOpen) {
+            session.startClock()
+        }
+        selection = null
+        hint = null
+        lastTouchAt = System.currentTimeMillis()
+        publish(save = false)
+        announce(variant.title)
+    }
+
+    fun pickSpiderSuits(suits: Int) {
+        spiderSuits = suits
+        prefs.edit().putInt(SPIDER_SUITS, suits).apply()
+    }
+
+    // What a win says: in Suze, with the money it pays
+    private val winText: String get() = if (variant == Variant.Suze) "You won! $${Game.WIN_BONUS}" else "You won!"
 
     // MARK: Playing
 
@@ -181,10 +230,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val wasWon = game.won
         stopAutoMoves()
-        session.newGame(Random.Default, winnable = winnableDeals(dealing))
+        session.newGame(Random.Default, winnable = if (variant == Variant.Suze) winnableDeals(dealing) else null, suits = spiderSuits)
         lastTouchAt = System.currentTimeMillis()
         serial += 1
-        scoreFloat = "-$${Game.GAME_COST}" to serial
+        if (variant == Variant.Suze) {
+            scoreFloat = "-$${Game.GAME_COST}" to serial
+        }
         publish()
         announce(if (wasWon) "New game dealt" else "New game dealt. Undo brings back the game you were playing.")
     }
@@ -204,7 +255,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             finish()
         }
         else if (game.won) {
-            announce("You won! $${Game.WIN_BONUS}")
+            announce(winText)
         }
         else {
             autoMove()
@@ -238,7 +289,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             autoMoving = false
             publish()
             if (game.won) {
-                announce("You won! $${Game.WIN_BONUS}")
+                announce(winText)
             }
         }
     }
@@ -261,7 +312,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             delay(FINISH_SLIDE_MS - FINISH_INTERVAL_MS)
             finishing = false
             publish()
-            announce("You won! $${Game.WIN_BONUS}")
+            announce(winText)
         }
     }
 
@@ -284,12 +335,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         serial += 1
         if (move != null) {
             hint = HintTarget(table.cards(move.from).drop(move.index), deck = false, serial = serial)
-            announce("Move the ${table.cards(move.from)[move.index].name} to ${move.to.name.lowercase()}")
+            announce("Move the ${table.cards(move.from)[move.index].name} to ${table.name(move.to).lowercase()}")
             return
         }
         if (table.playState() == PlayState.NeedsDeal) {
             hint = HintTarget(emptyList(), deck = true, serial = serial)
-            announce(if (table.deck.isEmpty()) "Turn the deck over" else "Deal more cards")
+            announce(if (table.deck.isEmpty()) "Turn the deck over" else if (variant == Variant.Spider) "Deal a card onto every column" else "Deal more cards")
         }
         else {
             updateNoMoves(forHint = true)
@@ -357,10 +408,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // The game's clock runs only while the app is open
     fun appOpened() {
+        appOpen = true
         session.startClock()
     }
 
     fun appClosed() {
+        appOpen = false
         session.pauseClock()
         save()
     }
@@ -433,6 +486,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // Swaps the game for one a card from winning, without counting a loss; Undo brings back the game it replaced
     fun dealAlmostWon() {
+        if (variant != Variant.Suze) {
+            return
+        }
         stopAutoMoves()
         session.replaceTable(DebugAccess.ALMOST_WON)
         lastTouchAt = System.currentTimeMillis()
@@ -486,7 +542,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val name = table.cards(from)[index].name
                 selection = null
                 if (move(from, index, spot)) {
-                    announce("Moved $name to ${spot.name.lowercase()}" + if (game.won) ". You won!" else "")
+                    announce("Moved $name to ${table.name(spot).lowercase()}" + if (game.won) ". You won!" else "")
                 }
                 else {
                     announce("$name can't go there")
@@ -508,16 +564,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // MARK: Saving
 
-    private fun loadSavedGame(): Game? {
-        val text = runCatching { savedGameFile.readText() }.getOrNull() ?: return null
-        val loaded = SavedGame.decode(text) ?: return null
-        autoMovesFromSave = loaded.autoMoves
-        restored = loaded
-        return loaded.game
-    }
+    // Suze's in SavedGame.json, as the iOS app keeps it, and the others' beside it
+    private fun savedGameFile(variant: Variant) =
+        File(getApplication<Application>().filesDir, if (variant == Variant.Suze) "SavedGame.json" else "SavedGame-${variant.name}.json")
 
     private fun save() {
         val text = SavedGame.encode(session.current, session.autoMoves)
+        val savedGameFile = savedGameFile(variant)
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val temp = File(savedGameFile.parentFile, savedGameFile.name + ".tmp")
@@ -531,6 +584,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         const val SHOWS_NO_MOVES = "ShowsNoMoves"
         const val HIGHLIGHTS_DROPS = "HighlightsDrops"
         const val DEALING = "Dealing"
+        const val VARIANT = "Game"
+        const val SPIDER_SUITS = "SpiderSuits"
         const val CARD_FACES_KEY = "CardFaces"
         const val NO_MOVES_DELAY_MS = 8_000L
         // How often the next card goes up as a won game finishes itself, or by Auto Moves

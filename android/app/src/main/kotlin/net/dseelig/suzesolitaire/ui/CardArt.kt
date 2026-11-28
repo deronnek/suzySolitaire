@@ -59,7 +59,7 @@ object CardArt {
             val art = art(resources, cardFaces)
             android.util.Log.i("CardArt", "Read ${cardFaces.name} in ${(System.nanoTime() - started) / 1_000_000} ms")
             val faces = Card.all.map { card ->
-                async(Dispatchers.Default) { render(art[card.id], widthPx, heightPx) }
+                async(Dispatchers.Default) { render(art[card.face], widthPx, heightPx) }
             }
             // Backs chosen before their corners were left to the drawing come with them cut at the small cards' radius, so
             // the picture is drawn 2% bigger than the card to reach past them into the large cards' tighter corners

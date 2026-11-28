@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = page != Page.Table) { page = Page.Table }
                 AnimatedContent(page, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { showing ->
                     when (showing) {
-                        Page.HowToPlay -> HowToPlayScreen(onBack = { page = Page.Table })
+                        Page.HowToPlay -> HowToPlayScreen(game.variant, onBack = { page = Page.Table })
                         Page.Stats -> StatsScreen(game, onBack = { page = Page.Table })
                         Page.Table -> TableScreen(game,
                             onHowToPlay = { page = Page.HowToPlay },

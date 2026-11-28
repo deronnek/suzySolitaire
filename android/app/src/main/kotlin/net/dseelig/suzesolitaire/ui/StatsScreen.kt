@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import net.dseelig.suzesolitaire.GameViewModel
 import net.dseelig.suzesolitaire.R
 import net.dseelig.suzesolitaire.game.GameStats
+import net.dseelig.suzesolitaire.game.Variant
 
 object StatsPage {
     data class Section(val title: String, val rows: List<Pair<String, String>>, val footer: String? = null)
@@ -59,10 +60,10 @@ object StatsPage {
     private fun average(total: Double, count: Int, format: String = "%.0f") =
         if (count == 0) NONE else format.format(total / count)
 
-    // The same sections and rows as the iOS app's Stats page
-    fun sections(stats: GameStats, wins: Int, losses: Int, score: Int): List<Section> {
+    // The same sections and rows as the iOS app's Stats page.  Only Suze plays for money.
+    fun sections(stats: GameStats, wins: Int, losses: Int, score: Int, money: Boolean = true): List<Section> {
         val played = wins + losses
-        return listOf(
+        return listOfNotNull(
             Section("Results", listOf(
                 "Wins" to "$wins",
                 "Losses" to "$losses",
@@ -70,7 +71,7 @@ object StatsPage {
                 "Current Streak" to "${stats.streak}",
                 "Best Streak" to "${stats.bestStreak}",
             )),
-            Section("Money", listOf(
+            if (!money) null else Section("Money", listOf(
                 "Total" to dollars(score),
                 "Best Game" to (stats.bestGame?.let(::dollars) ?: NONE),
                 "Worst Game" to (stats.worstGame?.let(::dollars) ?: NONE),
@@ -96,13 +97,13 @@ object StatsPage {
 fun StatsScreen(vm: GameViewModel, onBack: () -> Unit) {
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     val game = vm.game
-    val sections = StatsPage.sections(game.stats, game.wins, game.losses, game.score)
+    val sections = StatsPage.sections(game.stats, game.wins, game.losses, game.score, money = vm.variant == Variant.Suze)
     var confirmReset by remember { mutableStateOf(false) }
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = { Text("Stats") },
+                title = { Text(if (vm.variant == Variant.Suze) "Stats" else "${vm.variant.title} Stats") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Back") }
                 },

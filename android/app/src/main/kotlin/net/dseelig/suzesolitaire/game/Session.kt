@@ -22,6 +22,10 @@ data class Game(
 
         fun first(random: Random = Random.Default) =
             Game(Table.deal(Card.all.shuffled(random)), score = -GAME_COST, wins = 0, losses = 0)
+
+        // The first game of variant, which in Suze costs its $45; the other games keep no money
+        fun first(variant: Variant, random: Random = Random.Default, suits: Int = 4) =
+            if (variant == Variant.Suze) first(random) else Game(Table.deal(variant, random, suits), score = 0, wins = 0, losses = 0)
     }
 }
 
@@ -100,7 +104,8 @@ class Session(game: Game, var autoMoves: Boolean = false, var unlimitedUndo: Boo
         }
         recordTurn()
         apply(Move(from, index, to))
-        finishing = to.pile == Pile.Upper && table.winIsCertain
+        // The other games can be left with nothing to do but put the cards up by any move, turning the last face-down card
+        finishing = (to.pile == Pile.Upper || table.variant != Variant.Suze) && table.winIsCertain
         finishTurn()
         return true
     }
@@ -142,9 +147,9 @@ class Session(game: Game, var autoMoves: Boolean = false, var unlimitedUndo: Boo
         return move(from, stack.lastIndex, to)
     }
 
-    // Deals three cards from the deck, or turns the deal back over when the deck is empty
+    // Deals from the deck as the game does (see Table.dealt), or turns the deal back over when the deck is empty
     fun deal(): Boolean {
-        if (game.won || table.deck.isEmpty() && table.deal.isEmpty()) {
+        if (game.won || !table.canDeal) {
             return false
         }
         recordTurn()
@@ -153,13 +158,15 @@ class Session(game: Game, var autoMoves: Boolean = false, var unlimitedUndo: Boo
         return true
     }
 
-    // Deals a new game, one of winnable if it's given.  Giving up on one that isn't won counts as a loss.
-    fun newGame(random: Random = Random.Default, winnable: WinnableDeals? = null) {
+    // Deals a new game of the same variant, in Suze one of winnable if it's given, and in Spider with suits suits.  Giving
+    // up on one that isn't won counts as a loss.
+    fun newGame(random: Random = Random.Default, winnable: WinnableDeals? = null, suits: Int = table.suits) {
         stopClock()
         val previous = game
+        val variant = previous.table.variant
         game = Game(
-            Table.deal(winnable?.shuffled(random) ?: Card.all.shuffled(random)),
-            score = previous.score - Game.GAME_COST,
+            if (variant == Variant.Suze) Table.deal(winnable?.shuffled(random) ?: Card.all.shuffled(random)) else Table.deal(variant, random, suits),
+            score = previous.score - if (variant == Variant.Suze) Game.GAME_COST else 0,
             wins = previous.wins,
             losses = previous.losses + if (previous.won) 0 else 1,
             stats = if (previous.won) previous.stats else previous.stats.recording(previous, won = false),
@@ -194,13 +201,18 @@ class Session(game: Game, var autoMoves: Boolean = false, var unlimitedUndo: Boo
             return false
         }
         recordTurn()
-        val started = table.upper.mapNotNull { it.firstOrNull()?.suit }
-        val suits = started + Suit.entries.filter { it !in started }
-        val upper = suits.map { suit ->
-            Card.all.filter { it.suit == suit }.sortedBy { (it.rank - table.starter + 13) % 13 }
+        val upper = if (table.variant == Variant.Suze) {
+            val started = table.upper.mapNotNull { it.firstOrNull()?.suit }
+            val suits = started + Suit.entries.filter { it !in started }
+            suits.map { suit -> Card.all.filter { it.suit == suit }.sortedBy { (it.rank - table.starter + 13) % 13 } }
+        }
+        else {
+            // Each copy of each suit, Ace to King
+            table.spots.flatMap(table::cards).groupBy { it.id / 13 }.values.map { cards -> cards.sortedBy { it.rank } }
         }
         game = game.copy(table = table.copy(blind = emptyList(), deck = emptyList(), deal = emptyList(), upper = upper,
-                                            lower = List(4) { emptyList() }), moves = null)
+                                            lower = table.lower.map { emptyList() }, cells = table.cells.map { emptyList() },
+                                            hidden = table.hidden.map { 0 }), moves = null)
         finishTurn()
         return true
     }
@@ -252,14 +264,14 @@ class Session(game: Game, var autoMoves: Boolean = false, var unlimitedUndo: Boo
     }
 
     private fun apply(move: Move) {
-        val earned = if (move.to.pile == Pile.Upper) Game.CARD_UP else 0
+        val earned = if (move.to.pile == Pile.Upper && table.variant == Variant.Suze) Game.CARD_UP else 0
         game = game.copy(table = table.move(move.from, move.index, move.to), score = game.score + earned, moves = game.moves?.plus(1))
     }
 
     private fun finishTurn() {
         if (table.isWon && !game.won) {
             stopClock()
-            game = game.copy(won = true, score = game.score + Game.WIN_BONUS, wins = game.wins + 1,
+            game = game.copy(won = true, score = game.score + if (table.variant == Variant.Suze) Game.WIN_BONUS else 0, wins = game.wins + 1,
                              stats = game.stats.recording(game, won = true))
             // A won game is over, so there's nothing to go back to
             history.clear()

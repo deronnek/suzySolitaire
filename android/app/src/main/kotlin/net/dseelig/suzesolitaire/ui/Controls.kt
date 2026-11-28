@@ -81,6 +81,7 @@ import net.dseelig.suzesolitaire.game.Dealing
 import net.dseelig.suzesolitaire.game.Pile
 import net.dseelig.suzesolitaire.game.PlayState
 import net.dseelig.suzesolitaire.game.Spot
+import net.dseelig.suzesolitaire.game.Variant
 import net.dseelig.suzesolitaire.store.UpgradeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -138,9 +139,13 @@ private fun Score(vm: GameViewModel, layout: TableLayout, onTap: () -> Unit, onL
     val base = if (layout.roomy) 24f else 17f
     val size = base * minOf(scale, 2f) / scale
     val money = if (game.score < 0) "$-${-game.score}" else "$${game.score}"
+    // Only Suze plays for money
     val text = buildAnnotatedString {
-        withStyle(SpanStyle(color = if (game.score < 0) colors.negativeScore else colors.score)) { append(money) }
-        withStyle(SpanStyle(color = colors.score)) { append("   Wins: ${game.wins}   Losses: ${game.losses}") }
+        if (vm.variant == Variant.Suze) {
+            withStyle(SpanStyle(color = if (game.score < 0) colors.negativeScore else colors.score)) { append(money) }
+            append("   ")
+        }
+        withStyle(SpanStyle(color = colors.score)) { append("Wins: ${game.wins}   Losses: ${game.losses}") }
     }
     Box(Modifier
         .offset(layout.score.left.dp, layout.score.top.dp)
@@ -188,6 +193,7 @@ private fun Menu(vm: GameViewModel, open: Boolean, onDismiss: () -> Unit, onHowT
     var page by remember(open) { mutableStateOf(MenuPage.Main) }
     DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
         when (page) {
+            MenuPage.Game -> GamePage(vm, onBack = { page = MenuPage.Main })
             MenuPage.Dealing -> DealingPage(vm, onBack = { page = MenuPage.Main })
             MenuPage.Cards -> CardsPage(vm, onBack = { page = MenuPage.Main }, onPage = { page = it })
             MenuPage.Artwork -> ArtworkPage(vm, onBack = { page = MenuPage.Cards })
@@ -208,7 +214,7 @@ private fun Menu(vm: GameViewModel, open: Boolean, onDismiss: () -> Unit, onHowT
     }
 }
 
-private enum class MenuPage { Main, Dealing, Cards, Artwork, Back }
+private enum class MenuPage { Main, Game, Dealing, Cards, Artwork, Back }
 
 @Composable
 private fun MainPage(vm: GameViewModel, onDismiss: () -> Unit, onHowToPlay: () -> Unit, onStats: () -> Unit, onPage: (MenuPage) -> Unit,
@@ -221,7 +227,10 @@ private fun MainPage(vm: GameViewModel, onDismiss: () -> Unit, onHowToPlay: () -
     ToggleItem("Show When Stuck", vm.showsNoMoves, vm::toggleShowsNoMoves)
     ToggleItem("Highlight Drop Spot", vm.highlightsDrops, vm::toggleHighlightsDrops)
     HorizontalDivider()
-    PageItem("Dealing", vm.dealing.title) { onPage(MenuPage.Dealing) }
+    PageItem("Game", vm.variant.title) { onPage(MenuPage.Game) }
+    if (vm.variant == Variant.Suze) {
+        PageItem("Dealing", vm.dealing.title) { onPage(MenuPage.Dealing) }
+    }
     PageItem("Cards") { onPage(MenuPage.Cards) }
     HorizontalDivider()
     when {
@@ -246,6 +255,23 @@ private fun MainPage(vm: GameViewModel, onDismiss: () -> Unit, onHowToPlay: () -
     MenuItem("About", onDismiss, onAbout)
     if (vm.debugUnlocked) {
         DebugItems(vm, onDismiss)
+    }
+}
+
+// Which game to play, each picking up where it was left, and for Spider how many suits to deal, as the iOS app's Game
+// submenu.  The menu stays open, so the table behind it shows the pick.
+@Composable
+private fun GamePage(vm: GameViewModel, onBack: () -> Unit) {
+    BackItem("Game", onBack)
+    for (variant in Variant.entries) {
+        RadioItem(variant.title, vm.variant == variant, variant.detail) { vm.pickVariant(variant) }
+    }
+    if (vm.variant == Variant.Spider) {
+        HorizontalDivider()
+        for (suits in listOf(1, 2, 4)) {
+            RadioItem(if (suits == 1) "1 Suit" else "$suits Suits", vm.spiderSuits == suits) { vm.pickSpiderSuits(suits) }
+        }
+        DropdownMenuItem(text = { Text("Suits change from the next new game", style = MaterialTheme.typography.bodySmall) }, onClick = {}, enabled = false)
     }
 }
 
@@ -466,19 +492,26 @@ private fun Announcer(vm: GameViewModel) {
 fun StackSemantics(vm: GameViewModel, layout: TableLayout) {
     val table = vm.game.table
     val selection = vm.selection
-    for ((n, spot) in Spot.all.withIndex()) {
+    for ((n, spot) in table.spots.withIndex()) {
         val cards = table.cards(spot)
-        val box = layout.stackBox(spot, cards.size)
+        val hidden = table.hiddenIn(spot)
+        val box = layout.stackBox(spot, cards.size, hidden)
         val selected = selection?.first == spot
         val value = when {
             cards.isEmpty() -> "Empty"
             spot.pile == Pile.Deck -> if (cards.size == 1) "1 card" else "${cards.size} cards"
             // Bottom to top, so runs can be read off
-            spot.pile == Pile.Lower -> cards.joinToString(", ") { it.name }
+            spot.pile == Pile.Lower -> (if (hidden > 0) listOf("$hidden face down") else emptyList<String>())
+                .plus(cards.drop(hidden).map { it.name }).joinToString(", ")
             else -> "${cards.last().name} on top, " + if (cards.size == 1) "1 card" else "${cards.size} cards"
         }
         val hint = when {
-            spot.pile == Pile.Deck -> if (cards.isEmpty()) "turn the deal over" else "deal three cards"
+            spot.pile == Pile.Deck -> when {
+                table.variant == Variant.Spider -> "deal a card onto every column"
+                cards.isEmpty() -> "turn the deal over"
+                table.variant == Variant.Klondike -> "deal a card"
+                else -> "deal three cards"
+            }
             selection != null -> if (selected) "deselect" else "move ${table.cards(selection.first)[selection.second].name} here"
             spot.pile != Pile.Upper && cards.isNotEmpty() -> "select ${cards.last().name}"
             else -> null
@@ -492,7 +525,7 @@ fun StackSemantics(vm: GameViewModel, layout: TableLayout) {
                 }
             }
             if (spot.pile != Pile.Upper && spot.pile != Pile.Deck && cards.isNotEmpty() &&
-                Spot.uppers.any { vm.canMove(spot, cards.lastIndex, it) }) {
+                table.upperSpots.any { vm.canMove(spot, cards.lastIndex, it) }) {
                 add(CustomAccessibilityAction("Put up ${cards.last().name}") { vm.putUp(spot) })
             }
         }
@@ -501,7 +534,7 @@ fun StackSemantics(vm: GameViewModel, layout: TableLayout) {
             .size(box.width.dp, box.height.dp)
             .zIndex(-2f)
             .semantics {
-                contentDescription = spot.name
+                contentDescription = table.name(spot)
                 stateDescription = (if (selected) "Selected ${table.cards(spot)[selection!!.second].name}. " else "") + value
                 role = Role.Button
                 this.selected = selected

@@ -52,5 +52,5 @@ data class GameStats(
     }
 }
 
-// Cards put up this game, leaving out the one dealt to start the upper stacks
-val Table.cardsUp: Int get() = maxOf(0, upper.sumOf { it.size } - 1)
+// Cards put up this game, leaving out the one Suze deals to start the upper stacks
+val Table.cardsUp: Int get() = maxOf(0, upper.sumOf { it.size } - if (variant == Variant.Suze) 1 else 0)

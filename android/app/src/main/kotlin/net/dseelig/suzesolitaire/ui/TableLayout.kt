@@ -2,6 +2,7 @@ package net.dseelig.suzesolitaire.ui
 
 import net.dseelig.suzesolitaire.game.Pile
 import net.dseelig.suzesolitaire.game.Spot
+import net.dseelig.suzesolitaire.game.Variant
 import kotlin.math.max
 import kotlin.math.min
 
@@ -32,7 +33,12 @@ data class Insets(val left: Float = 0f, val top: Float = 0f, val right: Float = 
 //   and the score and the banner go in the bottom left corner, under the blind, deck and deal.
 // - A roomy window (600dp or more both ways: a tablet, or a foldable unfolded) gets bigger buttons and margins, the large
 //   card art, cards a little closer together, and stacks fanned a fixed 30dp; anything smaller gets the phone layout.
-class TableLayout(val width: Float, val height: Float, val insets: Insets = Insets()) {
+//
+// The other games lay out a row of piles over a row of columns, as wide as the columns: Klondike's deck and deal on the
+// left and its foundations on the right, FreeCell's free cells then its foundations, and Spider's deck then its eight
+// foundations.  In portrait the rows run from New Game's left edge to Undo's right, below them; in landscape, between
+// them, starting level with them.  The columns stop above the score in either.
+class TableLayout(val width: Float, val height: Float, val insets: Insets = Insets(), val variant: Variant = Variant.Suze) {
     val roomy = min(width, height) >= 600f
     val landscape = width > height
 
@@ -69,7 +75,46 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
     init {
         val spots = mutableMapOf<Spot, Pair<Float, Float>>()
         val portraitBottom = menu.top - BANNER_SPACING - BANNER_HEIGHT - 8f
-        if (landscape) {
+        if (variant != Variant.Suze) {
+            val columns = columnCount(variant)
+            val left = if (landscape) newGame.right + 16f else newGame.left
+            val right = if (landscape) undo.left - 16f else undo.right
+            val top = if (landscape) undo.top else undo.bottom + 10f
+            tableBottom = if (landscape && roomy) menu.top - 8f else portraitBottom
+            lowerBottom = tableBottom
+            val gapFraction = if (roomy) 0.12f else 0.08f
+            var w = (right - left) / (columns + (columns - 1) * gapFraction)
+            // Room in landscape for the top row and a column of a few cards under it
+            val tallest = (lowerBottom - top) / (if (roomy) 2.6f else 2.3f)
+            if (w * ASPECT > tallest) {
+                w = tallest / ASPECT
+            }
+            val h = w * ASPECT
+            val gap = w * gapFraction
+            val rowLeft = left + (right - left - (columns * w + (columns - 1) * gap)) / 2
+            val x = { column: Int -> rowLeft + column * (w + gap) }
+            val second = top + h + h * 0.15f
+            when (variant) {
+                Variant.Klondike -> {
+                    spots[Spot.Deck] = x(0) to top
+                    spots[Spot.Deal] = x(1) to top
+                    for (i in 0 until 4) spots[Spot.upper(i)] = x(3 + i) to top
+                }
+                Variant.FreeCell -> for (i in 0 until 4) {
+                    spots[Spot.cell(i)] = x(i) to top
+                    spots[Spot.upper(i)] = x(4 + i) to top
+                }
+                else -> {
+                    spots[Spot.Deck] = x(0) to top
+                    for (i in 0 until 8) spots[Spot.upper(i)] = x(2 + i) to top
+                }
+            }
+            for (i in 0 until columns) spots[Spot.lower(i)] = x(i) to second
+            cardWidth = w; cardHeight = h
+            baseSlice = if (roomy) ROOMY_SLICE else h / 2.5f
+            score = Box(buttonsLeft + 4f, menu.top, max(0f, menu.left - 16f - buttonsLeft - 4f), buttonSize)
+        }
+        else if (landscape) {
             val top = undo.top
             val left = newGame.right + 16f
             val right = undo.left - 16f
@@ -134,36 +179,42 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
 
     fun outline(spot: Spot): Box = origin(spot).let { (x, y) -> Box(x, y, cardWidth, cardHeight) }
 
-    // How far apart the cards of a stack of count cards are fanned: the blind and deal a little, lower stacks enough to
-    // read each card, squeezed closer when a long stack would run past the bottom of the table
-    fun slice(spot: Spot, count: Int): Float {
+    // How far apart the face-up cards of a stack of count cards, hidden of them face down at the bottom, are fanned: the
+    // blind and deal a little, lower stacks enough to read each card, squeezed closer when a long stack would run past
+    // the bottom of the table.  Face-down cards sit closer, at a fraction of that.  The other games stack their upper
+    // stacks, deal and free cells squarely.
+    fun slice(spot: Spot, count: Int, hidden: Int = 0): Float {
         val base = when (spot.pile) {
-            Pile.Blind, Pile.Deal -> FANNED_SLICE
-            Pile.Lower, Pile.Upper -> baseSlice
-            Pile.Deck -> 0f
+            Pile.Blind, Pile.Deal -> if (variant == Variant.Suze) FANNED_SLICE else 0f
+            Pile.Lower -> baseSlice
+            Pile.Upper -> if (variant == Variant.Suze) baseSlice else 0f
+            Pile.Deck, Pile.Cell -> 0f
         }
-        if (spot.pile == Pile.Upper || spot.pile == Pile.Deck || count < 2) {
+        if (spot.pile == Pile.Upper || spot.pile == Pile.Deck || spot.pile == Pile.Cell || count < 2) {
             return base
         }
         val room = (if (spot.pile == Pile.Lower) lowerBottom else tableBottom) - origin(spot).second - cardHeight
-        return max(2f, min(base, room / (count - 1)))
+        // Each face-down card takes HIDDEN_SLICE of a face-up one's room
+        val steps = (count - 1 - hidden) + hidden * HIDDEN_SLICE
+        return max(2f, min(base, room / steps))
     }
 
-    // Where card index of a stack of count cards goes.  An upper stack shows its first card peeking out above its top.
-    fun cardBox(spot: Spot, index: Int, count: Int): Box {
+    // Where card index of a stack of count cards, hidden of them face down, goes.  A Suze upper stack shows its first card
+    // peeking out above its top.
+    fun cardBox(spot: Spot, index: Int, count: Int, hidden: Int = 0): Box {
         val (x, y) = origin(spot)
         val offset = when (spot.pile) {
-            Pile.Deck -> 0f
+            Pile.Deck, Pile.Cell -> 0f
             Pile.Upper -> if (index > 0) slice(spot, count) else 0f
-            else -> index * slice(spot, count)
+            else -> slice(spot, count, hidden).let { up -> min(index, hidden) * up * HIDDEN_SLICE + max(0, index - hidden) * up }
         }
         return Box(x, y + offset, cardWidth, cardHeight)
     }
 
     // The whole area a stack covers, for finding where a card is dropped
-    fun stackBox(spot: Spot, count: Int): Box {
-        val first = cardBox(spot, 0, count)
-        val last = cardBox(spot, max(0, count - 1), count)
+    fun stackBox(spot: Spot, count: Int, hidden: Int = 0): Box {
+        val first = cardBox(spot, 0, count, hidden)
+        val last = cardBox(spot, max(0, count - 1), count, hidden)
         return Box(first.left, first.top, cardWidth, last.bottom - first.top)
     }
 
@@ -196,6 +247,16 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
         const val BANNER_SPACING = 8f
         // How far apart a roomy table fans its stacks, as the iPad does
         const val ROOMY_SLICE = 30f
+        // How much closer face-down cards sit in a column than face-up ones
+        const val HIDDEN_SLICE = 0.4f
+
+        // How many columns each game has
+        fun columnCount(variant: Variant) = when (variant) {
+            Variant.Suze -> 4
+            Variant.Klondike -> 7
+            Variant.FreeCell -> 8
+            Variant.Spider -> 10
+        }
         // Room for the score, wins and losses beside the banner in a tablet's landscape
         const val ROOMY_SCORE_WIDTH = 360f
     }
