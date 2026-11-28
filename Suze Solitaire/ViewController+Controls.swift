@@ -216,8 +216,10 @@ extension ViewController {
         // The score as it counts toward the real one (see ScoreCounter); VoiceOver reads the real one
         let shown = self.scoreCounter.shown.map { String(format: "$%d", $0) } ?? bucks.title
         let negative = (shown ?? "").hasPrefix("$-")
-        let titles = [bucks.title, wins.title, losses.title]
-        let line = NSMutableAttributedString(attributedString: self.chalk(shown, red: negative))
+        // Only Suze plays for money
+        let money = self.variant == .suze
+        let titles = money ? [bucks.title, wins.title, losses.title] : [wins.title, losses.title]
+        let line = NSMutableAttributedString(attributedString: money ? self.chalk(shown, red: negative) : self.chalk(titles[0]))
         for title in titles.dropFirst() {
             line.append(self.chalk("   " + (title ?? "")))
         }

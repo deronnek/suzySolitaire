@@ -54,9 +54,28 @@ extension ViewController: PHPickerViewControllerDelegate {
         let howToPlay = UIAction(title: "How to Play", image: UIImage(systemName: "questionmark.circle")) { _ in
             self.showHowToPlay()
         }
-        let items: [UIMenuElement?] = [UIMenu(options: .displayInline, children: [hint, howToPlay, stats]), auto, noMoves, drops, self.dealingMenu(), cards,
+        let items: [UIMenuElement?] = [UIMenu(options: .displayInline, children: [hint, howToPlay, stats]), auto, noMoves, drops, self.gameMenu(), self.variant == .suze ? self.dealingMenu() : nil, cards,
                                        self.unlimitedUndoMenu(), about, self.debugMenu()]
         return UIMenu(children: items.compactMap { $0 })
+    }
+
+    // Which game to play, each picking up where it was left, and for Spider how many suits to deal
+    func gameMenu() -> UIMenu {
+        let games = Variant.allCases.map { variant in
+            UIAction(title: variant.title, subtitle: variant.detail, state: self.variant == variant ? .on : .off) { _ in
+                self.switchGame(to: variant)
+            }
+        }
+        var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: games)]
+        if self.variant == .spider {
+            let suits = [1, 2, 4].map { suits in
+                UIAction(title: suits == 1 ? "1 Suit" : "\(suits) Suits", state: self.spiderSuits == suits ? .on : .off) { _ in
+                    self.spiderSuits = suits
+                }
+            }
+            children.append(UIMenu(title: "Suits change from the next new game", options: .displayInline, children: suits))
+        }
+        return UIMenu(title: "Game", subtitle: self.variant.title, image: UIImage(systemName: "suit.club"), children: children)
     }
 
     // How New Game deals, each choice with what it means

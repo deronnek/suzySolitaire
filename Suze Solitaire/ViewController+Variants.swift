@@ -270,8 +270,9 @@ extension ViewController {
 
     // Where each game is saved: Suze's where it always was, and the others' beside it
     static func savedGameURL(for variant: Variant) -> URL {
-        variant == .suze ? ViewController.savedGameURL
-            : ViewController.savedGameURL.deletingLastPathComponent().appendingPathComponent("SavedGame-\(variant.rawValue).json")
+        let suze = ViewController.savedGameURL
+        return variant == .suze ? suze
+            : suze.deletingLastPathComponent().appendingPathComponent("\(suze.deletingPathExtension().lastPathComponent)-\(variant.rawValue).json")
     }
 
     // Switches to the game picked in the menu, saving this one and picking that one up where it was left, or dealing it

@@ -131,7 +131,8 @@ extension ViewController {
             return
         }
         let page = StatsViewController { [unowned self] in
-            StatsViewController.Numbers(stats: self.stats, wins: self.wins, losses: self.losses, score: self.score)
+            StatsViewController.Numbers(stats: self.stats, wins: self.wins, losses: self.losses, score: self.score,
+                                        variant: self.variant)
         } reset: { [unowned self] in
             self.resetStats()
         }
@@ -161,6 +162,8 @@ class StatsViewController: UITableViewController {
         var wins: Int
         var losses: Int
         var score: Int
+        // Only Suze plays for money
+        var variant = Variant.suze
     }
 
     private struct Section {
@@ -185,7 +188,7 @@ class StatsViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        self.title = "Stats"
+        self.title = self.numbers().variant == .suze ? "Stats" : "\(self.numbers().variant.title) Stats"
         self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         self.reload()
     }
@@ -216,7 +219,7 @@ class StatsViewController: UITableViewController {
         let stats = numbers.stats
         let played = numbers.wins + numbers.losses
         let none = StatsViewController.none
-        return [
+        let sections: [Section?] = [
             Section(title: "Results", rows: [
                 ("Wins", "\(numbers.wins)"),
                 ("Losses", "\(numbers.losses)"),
@@ -224,7 +227,7 @@ class StatsViewController: UITableViewController {
                 ("Current Streak", "\(stats.streak)"),
                 ("Best Streak", "\(stats.bestStreak)"),
             ]),
-            Section(title: "Money", rows: [
+            numbers.variant != .suze ? nil : Section(title: "Money", rows: [
                 ("Total", dollars(numbers.score)),
                 ("Best Game", stats.bestGame.map(dollars) ?? none),
                 ("Worst Game", stats.worstGame.map(dollars) ?? none),
@@ -240,6 +243,7 @@ class StatsViewController: UITableViewController {
                 ("Fastest Win", stats.fastestWin.map(duration) ?? none),
             ], footer: "Wins and losses go back to your first game. Everything else counts games finished since Stats was added. Time only counts while the app is open."),
         ]
+        return sections.compactMap { $0 }
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int {

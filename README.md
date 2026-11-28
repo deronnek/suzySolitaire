@@ -11,6 +11,11 @@ alternating colors. Deal from the deck three cards at a time, as often as you li
 win earns $250, and every new game costs $45 (Vegas-style scoring). The full rules are under **How to Play** in the
 app's "…" menu.
 
+The **Game** menu also plays Klondike (dealt a card at a time), FreeCell and Spider (one, two or four suits), each with
+its own game in progress and stats, and no money. Both apps share one design for the rules: a table model that says what
+can move where (`Suze Solitaire/Table.swift` and `Patience.swift` on iOS, `game/Table.kt` and `Patience.kt` on Android),
+which the views follow, so another game needs only its rules and layout.
+
 ## Screenshots
 
 | iPhone | iPad | iPhone Duo (folded) |
