@@ -36,6 +36,8 @@ final class Suze_SolitaireTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: ViewController.dealingKey)
         UserDefaults.standard.removeObject(forKey: ViewController.variantKey)
         UserDefaults.standard.removeObject(forKey: ViewController.spiderSuitsKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.klondikeDrawKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.klondikeDrawKey)
         self.usedStacks.removeAll()
         CardStack.isDark = false
         vc = try self.makeViewController()
@@ -51,6 +53,7 @@ final class Suze_SolitaireTests: XCTestCase {
         }
         UserDefaults.standard.removeObject(forKey: ViewController.variantKey)
         UserDefaults.standard.removeObject(forKey: ViewController.spiderSuitsKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.klondikeDrawKey)
         try? FileManager.default.removeItem(at: Card.customBackImageURL)
         Card.customBackImage = nil
         CardStack.isDark     = false
@@ -2041,6 +2044,26 @@ extension Suze_SolitaireTests {
         XCTAssertTrue(vc.table().isValid)
     }
 
+    func testKlondikeDealsOneOrThreeAsPicked() throws {
+        switchTo(.klondike)
+        vc.tapDeck()
+        XCTAssertEqual(vc.deal!.cards.count, 1)
+        // Draw Three from the next new game
+        vc.klondikeDraw = 3
+        XCTAssertEqual(vc.deal!.cards.count, 1)
+        vc.startNewGameWithSender(sender: vc)
+        let top3 = Array(vc.table().deck.suffix(3))
+        vc.tapDeck()
+        XCTAssertEqual(vc.table().deal, top3.reversed())
+        // It's saved with the game
+        vc.saveGame()
+        let restored = try self.makeViewController()
+        restored.view.frame = vc.view.frame
+        restored.loadGame()
+        XCTAssertEqual(restored.table().draw, 3)
+        XCTAssertEqual(restored.table(), vc.table())
+    }
+
     func testFreeCellMovesRunsOnlyAsFarAsItsCellsCarry() {
         switchTo(.freeCell)
         let table = vc.table()
@@ -2101,7 +2124,7 @@ extension Suze_SolitaireTests {
         var generator = SeededGenerator(seed: 11)
         for variant in [Variant.klondike, .freeCell, .spider] {
             for game in 0..<10 {
-                var table = Table.deal(variant, suits: [1, 2, 4][game % 3], using: &generator)
+                var table = Table.deal(variant, suits: [1, 2, 4][game % 3], draw: [1, 3][game % 2], using: &generator)
                 for _ in 0..<200 {
                     let moves = table.spots.flatMap { from in
                         table.cards(from).indices.flatMap { i in table.spots.filter { table.canMove(from, i, to: $0) }.map { Move(from: from, index: i, to: $0) } }

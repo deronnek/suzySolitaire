@@ -9,8 +9,8 @@ import Foundation
 // Patience.kt.  Each builds its upper stacks (foundations) from Ace to King, without going round, and its lower stacks
 // (columns) down:
 //
-// - Klondike: seven columns of one to seven cards, the top one face up, and the rest in the deck, dealt one at a time
-//   onto the deal as often as it's gone through.  Columns build down in alternating colors, and only a King, with any
+// - Klondike: seven columns of one to seven cards, the top one face up, and the rest in the deck, dealt one or three at
+//   a time onto the deal as often as it's gone through.  Columns build down in alternating colors, and only a King, with any
 //   cards on it, fills an empty one.
 // - FreeCell: every card face up in eight columns, and four free cells that hold a card each.  Columns build down in
 //   alternating colors, and any card fills an empty one.  A run moves only as far as the free cells and empty columns
@@ -23,8 +23,9 @@ import Foundation
 // A face-down card at the top of a column turns over by itself.
 extension Table {
 
-    // Deals a new game of variant (not Suze) using generator.  Spider plays with suits suits.
-    static func deal<G: RandomNumberGenerator>(_ variant: Variant, suits: Int = 4, using generator: inout G) -> Table {
+    // Deals a new game of variant (not Suze) using generator.  Spider plays with suits suits, and Klondike deals draw
+    // cards at a time.
+    static func deal<G: RandomNumberGenerator>(_ variant: Variant, suits: Int = 4, draw: Int = 1, using generator: inout G) -> Table {
         switch variant {
             case .klondike:
                 let cards = PlayingCard.all.shuffled(using: &generator)
@@ -34,7 +35,7 @@ extension Table {
                     return Array(cards[next..<(next + i + 1)])
                 }
                 return Table(blind: [], deck: Array(cards[next...]), deal: [], upper: Array(repeating: [], count: 4), lower: lower,
-                             starter: 1, variant: variant, hidden: Array(0..<7))
+                             starter: 1, variant: variant, hidden: Array(0..<7), draw: draw)
             case .freeCell:
                 let cards = PlayingCard.all.shuffled(using: &generator)
                 let lower = (0..<8).map { column in cards.indices.filter { $0 % 8 == column }.map { cards[$0] } }
@@ -55,9 +56,9 @@ extension Table {
         }
     }
 
-    static func deal(_ variant: Variant, suits: Int = 4) -> Table {
+    static func deal(_ variant: Variant, suits: Int = 4, draw: Int = 1) -> Table {
         var generator = SystemRandomNumberGenerator()
-        return Table.deal(variant, suits: suits, using: &generator)
+        return Table.deal(variant, suits: suits, draw: draw, using: &generator)
     }
 
     // Spider's 104 cards: two whole decks, or with two suits four decks' Spades and Hearts, or with one suit eight
@@ -74,7 +75,7 @@ extension Table {
         let shape: Bool
         switch self.variant {
             case .klondike:
-                shape = self.upper.count == 4 && self.lower.count == 7 && self.cells.isEmpty
+                shape = self.upper.count == 4 && self.lower.count == 7 && self.cells.isEmpty && [1, 3].contains(self.draw)
             case .freeCell:
                 shape = self.upper.count == 4 && self.lower.count == 8 && self.cells.count == 4 && self.cells.allSatisfy { $0.count <= 1 } &&
                     self.deck.isEmpty && self.deal.isEmpty
@@ -177,15 +178,16 @@ extension Table {
         return stack.count >= 13 && self.patienceIsRun(.lower(column), stack.count - 13) && stack[stack.count - 13].rank == 13
     }
 
-    // Klondike deals one card from the deck onto the deal, or turns the deal back over when the deck is empty.  Spider
-    // deals a card onto every column, if none is empty.
+    // Klondike deals one or three cards from the deck onto the deal, or turns the deal back over when the deck is empty.
+    // Spider deals a card onto every column, if none is empty.
     func patienceDealt() -> Table {
         var table = self
         switch self.variant {
             case .klondike:
-                if let top = self.deck.last {
-                    table.deck.removeLast()
-                    table.deal.append(top)
+                if !self.deck.isEmpty {
+                    let count = min(self.draw, self.deck.count)
+                    table.deal = self.deal + self.deck.suffix(count).reversed()
+                    table.deck = Array(self.deck.dropLast(count))
                 }
                 else {
                     table.deck = self.deal.reversed()

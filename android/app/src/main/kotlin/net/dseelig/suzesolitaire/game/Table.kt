@@ -3,7 +3,7 @@ package net.dseelig.suzesolitaire.game
 // The games: Suze, the app's own, and three other well-known ones (see Patience.kt for their rules)
 enum class Variant(val title: String, val detail: String) {
     Suze("Suze", "The app's own, with a 13-card blind"),
-    Klondike("Klondike", "The classic, dealt a card at a time"),
+    Klondike("Klondike", "The classic, dealt one or three at a time"),
     FreeCell("FreeCell", "Every card face up, and four free cells"),
     Spider("Spider", "Two decks in ten columns"),
 }
@@ -52,7 +52,7 @@ enum class PlayState {
 // Where every card is.  Each list runs bottom to top, so the last card is the one showing on top.  starter is the rank
 // of the card first dealt to the upper stacks, which every upper stack starts with: in Suze, whichever card is dealt
 // there, and in the other games an Ace.  hidden counts the cards face down at the bottom of each lower stack in Klondike
-// and Spider, and suits how many suits Spider plays with.
+// and Spider, suits how many suits Spider plays with, and draw how many cards Klondike deals at a time.
 data class Table(
     val blind: List<Card>,
     val deck: List<Card>,
@@ -64,6 +64,7 @@ data class Table(
     val cells: List<List<Card>> = emptyList(),
     val hidden: List<Int> = emptyList(),
     val suits: Int = 4,
+    val draw: Int = 1,
 ) {
     fun cards(spot: Spot): List<Card> = when (spot.pile) {
         Pile.Blind -> blind

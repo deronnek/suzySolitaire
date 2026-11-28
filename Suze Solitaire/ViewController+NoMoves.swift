@@ -87,7 +87,7 @@ extension ViewController {
         let banner: UIView
         if state == .needsDeal {
             let turnOver = self.deck?.cards.isEmpty ?? true
-            let dealing = self.variant == .spider ? "Deals a card onto every column" : self.variant == .klondike ? "Deals another card" : "Deals three more cards"
+            let dealing = self.variant == .spider ? "Deals a card onto every column" : self.variant == .klondike && self.tableDraw == 1 ? "Deals another card" : "Deals three more cards"
             banner = self.addBanner(message: message, buttonTitle: turnOver ? "Turn Over" : "Deal",
                                     symbol: turnOver ? "arrow.2.squarepath" : "rectangle.stack",
                                     hint: turnOver ? "Turns the deal back over" : dealing) { [unowned self] in

@@ -67,6 +67,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // How many suits Spider deals with, from its next new game
     var spiderSuits by mutableIntStateOf(prefs.getInt(SPIDER_SUITS, 1))
         private set
+    // How many cards Klondike deals at a time, from its next new game
+    var klondikeDraw by mutableIntStateOf(prefs.getInt(KLONDIKE_DRAW, 1))
+        private set
     private var appOpen = false
 
     var game by mutableStateOf(Game.first())
@@ -147,11 +150,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // The game of variant, from its save if it has one
     private fun session(variant: Variant): Session = sessions.getOrPut(variant) {
         val loaded = runCatching { savedGameFile(variant).readText() }.getOrNull()?.let(SavedGame::decode)
-        val session = Session(loaded?.game ?: Game.first(variant, suits = spiderSuits), autoMoves = loaded?.autoMoves ?: false)
+        val session = Session(loaded?.game ?: Game.first(variant, suits = spiderSuits, draw = klondikeDraw), autoMoves = loaded?.autoMoves ?: false)
         if (loaded != null && loaded.game == null) {
             // The saved game had been won (or couldn't be read), so deal a new one
             val cost = if (variant == Variant.Suze) Game.GAME_COST else 0
-            val table = if (variant == Variant.Suze) Table.deal(Card.all.shuffled()) else Table.deal(variant, Random.Default, spiderSuits)
+            val table = if (variant == Variant.Suze) Table.deal(Card.all.shuffled()) else Table.deal(variant, Random.Default, spiderSuits, klondikeDraw)
             session.restore(Game(table, loaded.score - cost, loaded.wins, loaded.losses, stats = loaded.stats))
         }
         session.unlimitedUndo = store.state.value.owned
@@ -186,6 +189,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun pickSpiderSuits(suits: Int) {
         spiderSuits = suits
         prefs.edit().putInt(SPIDER_SUITS, suits).apply()
+    }
+
+    fun pickKlondikeDraw(draw: Int) {
+        klondikeDraw = draw
+        prefs.edit().putInt(KLONDIKE_DRAW, draw).apply()
     }
 
     // What a win says: in Suze, with the money it pays
@@ -230,7 +238,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val wasWon = game.won
         stopAutoMoves()
-        session.newGame(Random.Default, winnable = if (variant == Variant.Suze) winnableDeals(dealing) else null, suits = spiderSuits)
+        session.newGame(Random.Default, winnable = if (variant == Variant.Suze) winnableDeals(dealing) else null, suits = spiderSuits, draw = klondikeDraw)
         lastTouchAt = System.currentTimeMillis()
         serial += 1
         if (variant == Variant.Suze) {
@@ -586,6 +594,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         const val DEALING = "Dealing"
         const val VARIANT = "Game"
         const val SPIDER_SUITS = "SpiderSuits"
+        const val KLONDIKE_DRAW = "KlondikeDraw"
         const val CARD_FACES_KEY = "CardFaces"
         const val NO_MOVES_DELAY_MS = 8_000L
         // How often the next card goes up as a won game finishes itself, or by Auto Moves

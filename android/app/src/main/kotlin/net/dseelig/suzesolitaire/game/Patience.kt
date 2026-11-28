@@ -5,8 +5,8 @@ import kotlin.random.Random
 // The rules of the well-known games, as Table uses them for any variant but Suze.  Each builds its upper stacks
 // (foundations) from Ace to King, without going round, and its lower stacks (columns) down:
 //
-// - Klondike: seven columns of one to seven cards, the top one face up, and the rest in the deck, dealt one at a time
-//   onto the deal as often as it's gone through.  Columns build down in alternating colors, and only a King, with any
+// - Klondike: seven columns of one to seven cards, the top one face up, and the rest in the deck, dealt one or three at
+//   a time onto the deal as often as it's gone through.  Columns build down in alternating colors, and only a King, with any
 //   cards on it, fills an empty one.
 // - FreeCell: every card face up in eight columns, and four free cells that hold a card each.  Columns build down in
 //   alternating colors, and any card fills an empty one.  A run moves only as far as the free cells and empty columns
@@ -18,14 +18,15 @@ import kotlin.random.Random
 //
 // A face-down card at the top of a column turns over by itself.
 
-// Deals a new game of variant (not Suze) from random.  Spider plays with suits suits.
-fun Table.Companion.deal(variant: Variant, random: Random, suits: Int = 4): Table = when (variant) {
+// Deals a new game of variant (not Suze) from random.  Spider plays with suits suits, and Klondike deals draw cards at
+// a time.
+fun Table.Companion.deal(variant: Variant, random: Random, suits: Int = 4, draw: Int = 1): Table = when (variant) {
     Variant.Klondike -> {
         val cards = Card.all.shuffled(random)
         var next = 0
         val lower = (0 until 7).map { i -> cards.subList(next, next + i + 1).toList().also { next += i + 1 } }
         Table(blind = emptyList(), deck = cards.drop(next), deal = emptyList(), upper = List(4) { emptyList() }, lower = lower,
-              starter = 1, variant = variant, hidden = (0 until 7).toList())
+              starter = 1, variant = variant, hidden = (0 until 7).toList(), draw = draw)
     }
     Variant.FreeCell -> {
         val cards = Card.all.shuffled(random)
@@ -66,7 +67,7 @@ internal val Table.patienceIsValid: Boolean
             else -> Card.all
         }
         val shape = when (variant) {
-            Variant.Klondike -> upper.size == 4 && lower.size == 7 && cells.isEmpty()
+            Variant.Klondike -> upper.size == 4 && lower.size == 7 && cells.isEmpty() && draw in listOf(1, 3)
             Variant.FreeCell -> upper.size == 4 && lower.size == 8 && cells.size == 4 && cells.all { it.size <= 1 } && deck.isEmpty() && deal.isEmpty()
             Variant.Spider -> upper.size == 8 && lower.size == 10 && cells.isEmpty() && deal.isEmpty() && upper.all { it.isEmpty() || it.size == 13 }
             Variant.Suze -> false
@@ -152,12 +153,12 @@ private fun Table.completesRun(column: Int): Boolean {
     return stack.size >= 13 && patienceIsRun(Spot.lower(column), stack.size - 13) && stack[stack.size - 13].rank == 13
 }
 
-// Klondike deals one card from the deck onto the deal, or turns the deal back over when the deck is empty.  Spider deals
-// a card onto every column, if none is empty.
+// Klondike deals one or three cards from the deck onto the deal, or turns the deal back over when the deck is empty.
+// Spider deals a card onto every column, if none is empty.
 internal fun Table.patienceDealt(): Table = when (variant) {
     Variant.Klondike ->
         if (deck.isEmpty()) copy(deck = deal.reversed(), deal = emptyList())
-        else copy(deck = deck.dropLast(1), deal = deal + deck.last())
+        else minOf(draw, deck.size).let { count -> copy(deck = deck.dropLast(count), deal = deal + deck.takeLast(count).reversed()) }
     Variant.Spider ->
         if (!canDeal) {
             this

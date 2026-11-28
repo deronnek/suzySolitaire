@@ -6,8 +6,8 @@ import org.json.JSONObject
 // The saved game, in the same JSON as the iOS app's SavedGame.json: the record and stats, the Auto Moves setting, and the
 // table, with each stack listing its cards bottom to top by number (see Card).  A won game saves only the record and
 // stats, and the next launch deals a new game.  Games saved before stats were kept have none, nor moves or time.  The
-// other games add which game it is, their free cells, how many cards are face down in each lower stack, and Spider's
-// suits; Suze's leave them out, as the iOS app does.
+// other games add which game it is, their free cells, how many cards are face down in each lower stack, Spider's suits
+// and how many cards Klondike deals at a time; Suze's leave them out, as the iOS app does.
 object SavedGame {
 
     data class Loaded(val game: Game?, val score: Int, val wins: Int, val losses: Int, val autoMoves: Boolean,
@@ -25,7 +25,7 @@ object SavedGame {
             .put("gameSeconds", game.seconds)
         val table = game.table
         if (table.variant != Variant.Suze) {
-            json.put("game", table.variant.name).put("suits", table.suits)
+            json.put("game", table.variant.name).put("suits", table.suits).put("draw", table.draw)
         }
         if (!game.won) {
             val board = JSONObject()
@@ -64,6 +64,7 @@ object SavedGame {
                 cells = it.optJSONArray("cells")?.let(::stacks) ?: emptyList(),
                 hidden = it.optJSONArray("hidden")?.let { array -> (0 until array.length()).map(array::getInt) } ?: emptyList(),
                 suits = suits,
+                draw = json.optInt("draw", 1),
             )
         }?.takeIf { it.isValid }
         val stats = json.optJSONObject("stats")?.let(::decodeStats) ?: GameStats()

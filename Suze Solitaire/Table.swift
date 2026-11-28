@@ -25,7 +25,7 @@ enum Variant: String, CaseIterable, Codable {
     var detail: String {
         switch self {
             case .suze:     return "The app's own, with a 13-card blind"
-            case .klondike: return "The classic, dealt a card at a time"
+            case .klondike: return "The classic, dealt one or three at a time"
             case .freeCell: return "Every card face up, and four free cells"
             case .spider:   return "Two decks in ten columns"
         }
@@ -102,7 +102,7 @@ enum PlayState: Equatable {
 // Where every card is.  Each list runs bottom to top, so the last card is the one showing on top.  starter is the rank
 // of the card first dealt to the upper stacks, which every upper stack starts with: in Suze, whichever card is dealt
 // there, and in the other games an Ace.  hidden counts the cards face down at the bottom of each lower stack in Klondike
-// and Spider, and suits how many suits Spider plays with.
+// and Spider, suits how many suits Spider plays with, and draw how many cards Klondike deals at a time.
 struct Table: Equatable {
     var blind: [PlayingCard]
     var deck: [PlayingCard]
@@ -114,6 +114,7 @@ struct Table: Equatable {
     var cells: [[PlayingCard]] = []
     var hidden: [Int] = []
     var suits = 4
+    var draw = 1
 
     func cards(_ spot: Spot) -> [PlayingCard] {
         switch spot.pile {

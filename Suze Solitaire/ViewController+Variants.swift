@@ -12,6 +12,7 @@ import UIKit
 extension ViewController {
     static let variantKey     = "Game"
     static let spiderSuitsKey = "SpiderSuits"
+    static let klondikeDrawKey = "KlondikeDraw"
 
     // The game picked in the menu's Game submenu
     static var savedVariant: Variant {
@@ -27,6 +28,15 @@ extension ViewController {
         }
         set {
             UserDefaults.standard.set(newValue, forKey: ViewController.spiderSuitsKey)
+            self.updateMenu()
+        }
+    }
+
+    // How many cards Klondike deals at a time, from its next new game
+    var klondikeDraw: Int {
+        get { UserDefaults.standard.integer(forKey: ViewController.klondikeDrawKey) == 3 ? 3 : 1 }
+        set {
+            UserDefaults.standard.set(newValue, forKey: ViewController.klondikeDrawKey)
             self.updateMenu()
         }
     }
@@ -90,7 +100,8 @@ extension ViewController {
         return Table(blind: ids(self.fub), deck: ids(self.deck), deal: ids(self.deal), upper: self.suitStacks.map(ids),
                      lower: self.cardStacks.map(ids), starter: self.variant == .suze ? self.suitStackStarter : 1,
                      variant: self.variant, cells: self.cells.map(ids),
-                     hidden: self.variant == .suze ? [] : self.cardStacks.map { $0?.hidden ?? 0 }, suits: self.tableSuits)
+                     hidden: self.variant == .suze ? [] : self.cardStacks.map { $0?.hidden ?? 0 }, suits: self.tableSuits,
+                     draw: self.tableDraw)
     }
 
     // A move the rules found, as the card and stacks it moves between
@@ -108,6 +119,7 @@ extension ViewController {
         self.cards.removeAll()
         self.variant = table.variant
         self.tableSuits = table.suits
+        self.tableDraw  = table.draw
         self.suitStackStarter = table.starter
         let suits: [cardSuit] = [.Clubs, .Diamonds, .Hearts, .Spades]
         let makeStack = { (type: cardStackType, cards: [PlayingCard], hidden: Int) -> CardStack in
@@ -313,7 +325,8 @@ extension ViewController {
             self.losses = saved.losses
             self.autoMoves = saved.autocomplete
             self.restoreStats(from: saved, game: true)
-            if saved.board == nil || !self.restoreBoard(saved.board!, suitStackStarter: saved.suitStackStarter, suits: saved.suits ?? self.spiderSuits) {
+            if saved.board == nil || !self.restoreBoard(saved.board!, suitStackStarter: saved.suitStackStarter, suits: saved.suits ?? self.spiderSuits,
+                                                        draw: saved.draw ?? 1) {
                 // The saved game had been won (or couldn't be read), so deal a new one
                 self.score -= self.variant == .suze ? 45 : 0
                 self.initTable()

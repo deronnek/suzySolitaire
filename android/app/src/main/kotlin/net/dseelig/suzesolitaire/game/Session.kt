@@ -24,8 +24,8 @@ data class Game(
             Game(Table.deal(Card.all.shuffled(random)), score = -GAME_COST, wins = 0, losses = 0)
 
         // The first game of variant, which in Suze costs its $45; the other games keep no money
-        fun first(variant: Variant, random: Random = Random.Default, suits: Int = 4) =
-            if (variant == Variant.Suze) first(random) else Game(Table.deal(variant, random, suits), score = 0, wins = 0, losses = 0)
+        fun first(variant: Variant, random: Random = Random.Default, suits: Int = 4, draw: Int = 1) =
+            if (variant == Variant.Suze) first(random) else Game(Table.deal(variant, random, suits, draw), score = 0, wins = 0, losses = 0)
     }
 }
 
@@ -158,14 +158,14 @@ class Session(game: Game, var autoMoves: Boolean = false, var unlimitedUndo: Boo
         return true
     }
 
-    // Deals a new game of the same variant, in Suze one of winnable if it's given, and in Spider with suits suits.  Giving
-    // up on one that isn't won counts as a loss.
-    fun newGame(random: Random = Random.Default, winnable: WinnableDeals? = null, suits: Int = table.suits) {
+    // Deals a new game of the same variant, in Suze one of winnable if it's given, in Spider with suits suits, and in
+    // Klondike dealing draw cards at a time.  Giving up on one that isn't won counts as a loss.
+    fun newGame(random: Random = Random.Default, winnable: WinnableDeals? = null, suits: Int = table.suits, draw: Int = table.draw) {
         stopClock()
         val previous = game
         val variant = previous.table.variant
         game = Game(
-            if (variant == Variant.Suze) Table.deal(winnable?.shuffled(random) ?: Card.all.shuffled(random)) else Table.deal(variant, random, suits),
+            if (variant == Variant.Suze) Table.deal(winnable?.shuffled(random) ?: Card.all.shuffled(random)) else Table.deal(variant, random, suits, draw),
             score = previous.score - if (variant == Variant.Suze) Game.GAME_COST else 0,
             wins = previous.wins,
             losses = previous.losses + if (previous.won) 0 else 1,

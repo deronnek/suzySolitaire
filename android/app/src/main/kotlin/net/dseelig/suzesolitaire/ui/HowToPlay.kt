@@ -48,7 +48,7 @@ object Rules {
         "Build the seven lower stacks down in alternating colors.",
         "Move a face-up card, with any cards on top of it, to another lower stack. A face-down card turns over once nothing covers it.",
         "Only a King, with any cards on it, may fill an empty lower stack.",
-        "Tap the deck to deal one card at a time. Once it's empty, tap it to turn the deal back over, as often as you like.",
+        "Tap the deck to deal one card at a time, or three with Draw Three in the Game menu. Once it's empty, tap it to turn the deal back over, as often as you like.",
     ) + autoMoves
 
     val freeCell: List<String> = listOf(

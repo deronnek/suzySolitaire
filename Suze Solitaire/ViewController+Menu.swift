@@ -59,7 +59,8 @@ extension ViewController: PHPickerViewControllerDelegate {
         return UIMenu(children: items.compactMap { $0 })
     }
 
-    // Which game to play, each picking up where it was left, and for Spider how many suits to deal
+    // Which game to play, each picking up where it was left, for Spider how many suits to deal, and for Klondike how many
+    // cards to deal at a time
     func gameMenu() -> UIMenu {
         let games = Variant.allCases.map { variant in
             UIAction(title: variant.title, subtitle: variant.detail, state: self.variant == variant ? .on : .off) { _ in
@@ -74,6 +75,14 @@ extension ViewController: PHPickerViewControllerDelegate {
                 }
             }
             children.append(UIMenu(title: "Suits change from the next new game", options: .displayInline, children: suits))
+        }
+        if self.variant == .klondike {
+            let draws = [1, 3].map { draw in
+                UIAction(title: draw == 1 ? "Draw One" : "Draw Three", state: self.klondikeDraw == draw ? .on : .off) { _ in
+                    self.klondikeDraw = draw
+                }
+            }
+            children.append(UIMenu(title: "The draw changes from the next new game", options: .displayInline, children: draws))
         }
         return UIMenu(title: "Game", subtitle: self.variant.title, image: UIImage(systemName: "suit.club"), children: children)
     }

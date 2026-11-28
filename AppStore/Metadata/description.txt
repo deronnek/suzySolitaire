@@ -7,7 +7,7 @@ Thirteen cards start face up in the blind beside the deck. One card is dealt to 
 
 THREE CLASSICS TOO
 Switch between Suze and three well-known games in the Game menu, each with its own game in progress and its own stats:
-• Klondike, the classic, dealt a card at a time
+• Klondike, the classic, dealt one or three at a time
 • FreeCell, with every card face up and four free cells
 • Spider, with two decks in ten columns, in one, two or four suits
 

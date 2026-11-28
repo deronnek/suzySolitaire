@@ -188,6 +188,8 @@ class ViewController: UIViewController {
     // Which game is on the table (see ViewController+Variants.swift), and how many suits Spider's was dealt with
     var variant = ViewController.savedVariant
     var tableSuits = 4
+    // How many cards Klondike's game deals at a time
+    var tableDraw = 1
     
     // Allows us to quickly figure out which card was tapped
     var viewTagToCard  = [Int:Card?]()
@@ -301,9 +303,11 @@ class ViewController: UIViewController {
         var stats:            GameStats? = nil
         var gameMoves:        Int?       = nil
         var gameSeconds:      Double?    = nil
-        // Which game, and how many suits Spider was dealt with; nil in Suze's, as they always were
+        // Which game, how many suits Spider was dealt with, and how many cards Klondike deals at a time; nil in Suze's,
+        // as they always were
         var variant:          Variant?   = nil
         var suits:            Int?       = nil
+        var draw:             Int?       = nil
     }
     
     static var savedGameURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("SavedGame.json")
@@ -325,7 +329,7 @@ class ViewController: UIViewController {
         return SavedGame(score: self.score, wins: self.wins, losses: self.losses, autocomplete: self.autoMoves,
                          suitStackStarter: self.suitStackStarter, board: self.justWon ? nil : board,
                          stats: self.stats, gameMoves: self.gameMoves, gameSeconds: self.gameElapsed,
-                         variant: suze ? nil : self.variant, suits: suze ? nil : self.tableSuits)
+                         variant: suze ? nil : self.variant, suits: suze ? nil : self.tableSuits, draw: suze ? nil : self.tableDraw)
     }
     
     @objc func saveGame() {
@@ -348,14 +352,14 @@ class ViewController: UIViewController {
     }
     
     // Returns false if the saved board isn't a valid deal, in which case the caller should start a new table.  suits is
-    // how many Spider was dealt with.
-    func restoreBoard(_ board: SavedGame.Board, suitStackStarter: Int, suits: Int? = nil) -> Bool {
+    // how many Spider was dealt with, and draw how many cards Klondike deals at a time.
+    func restoreBoard(_ board: SavedGame.Board, suitStackStarter: Int, suits: Int? = nil, draw: Int? = nil) -> Bool {
         if self.variant != .suze {
             let cards = { (ids: [Int]) in ids.map(PlayingCard.init) }
             let table = Table(blind: cards(board.fub), deck: cards(board.deck), deal: cards(board.deal),
                               upper: board.suitStacks.map(cards), lower: board.cardStacks.map(cards), starter: suitStackStarter,
                               variant: self.variant, cells: (board.cells ?? []).map(cards), hidden: board.hidden ?? [],
-                              suits: suits ?? self.tableSuits)
+                              suits: suits ?? self.tableSuits, draw: draw ?? self.tableDraw)
             guard table.isValid else {
                 print("Saved board is invalid; ignoring it")
                 return false
@@ -682,7 +686,7 @@ class ViewController: UIViewController {
             return
         }
         if self.variant != .suze {
-            self.build(Table.deal(self.variant, suits: self.spiderSuits))
+            self.build(Table.deal(self.variant, suits: self.spiderSuits, draw: self.klondikeDraw))
             return
         }
         

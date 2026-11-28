@@ -87,6 +87,27 @@ class PatienceTest {
     }
 
     @Test
+    fun klondikeCanDealThreeAtATime() {
+        var table = Table.deal(Variant.Klondike, Random(4), draw = 3)
+        val top3 = table.deck.takeLast(3)
+        table = table.dealt()
+        // The deck's top card goes down first, so the third is on top
+        assertEquals(top3.reversed(), table.deal)
+        repeat(7) { table = table.dealt() }
+        assertTrue(table.deck.isEmpty())
+        assertEquals(24, table.deal.size)
+        assertEquals(Table.deal(Variant.Klondike, Random(4), draw = 3).deck, table.dealt().deck)
+        val saved = SavedGame.decode(SavedGame.encode(Game(table, 0, 0, 0), autoMoves = false))!!
+        assertEquals(3, saved.game!!.table.draw)
+        // A new game keeps the draw unless told otherwise
+        val session = Session(Game(table, 0, 0, 0))
+        session.newGame(Random(5))
+        assertEquals(3, session.table.draw)
+        session.newGame(Random(6), draw = 1)
+        assertEquals(1, session.table.draw)
+    }
+
+    @Test
     fun freeCellMovesOnlyAsManyCardsAsItsCellsAndGapsCouldCarry() {
         // A run of five from the Jack down onto a black Queen, with every cell full and no gaps: only one card may go
         val run = listOf(card(11, Suit.Hearts), card(10, Suit.Spades), card(9, Suit.Hearts), card(8, Suit.Spades), card(7, Suit.Hearts))
@@ -186,7 +207,7 @@ class PatienceTest {
         val random = Random(11)
         for (variant in listOf(Variant.Klondike, Variant.FreeCell, Variant.Spider)) {
             repeat(20) { game ->
-                var table = Table.deal(variant, random, listOf(1, 2, 4)[game % 3])
+                var table = Table.deal(variant, random, listOf(1, 2, 4)[game % 3], draw = listOf(1, 3)[game % 2])
                 repeat(300) {
                     val moves = table.spots.flatMap { from -> table.cards(from).indices.flatMap { i -> table.spots.filter { table.canMove(from, i, it) }.map { Move(from, i, it) } } }
                     val hint = table.findMove()

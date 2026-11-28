@@ -258,8 +258,8 @@ private fun MainPage(vm: GameViewModel, onDismiss: () -> Unit, onHowToPlay: () -
     }
 }
 
-// Which game to play, each picking up where it was left, and for Spider how many suits to deal, as the iOS app's Game
-// submenu.  The menu stays open, so the table behind it shows the pick.
+// Which game to play, each picking up where it was left, for Spider how many suits to deal, and for Klondike how many
+// cards to deal at a time, as the iOS app's Game submenu.  The menu stays open, so the table behind it shows the pick.
 @Composable
 private fun GamePage(vm: GameViewModel, onBack: () -> Unit) {
     BackItem("Game", onBack)
@@ -272,6 +272,12 @@ private fun GamePage(vm: GameViewModel, onBack: () -> Unit) {
             RadioItem(if (suits == 1) "1 Suit" else "$suits Suits", vm.spiderSuits == suits) { vm.pickSpiderSuits(suits) }
         }
         DropdownMenuItem(text = { Text("Suits change from the next new game", style = MaterialTheme.typography.bodySmall) }, onClick = {}, enabled = false)
+    }
+    if (vm.variant == Variant.Klondike) {
+        HorizontalDivider()
+        RadioItem("Draw One", vm.klondikeDraw == 1) { vm.pickKlondikeDraw(1) }
+        RadioItem("Draw Three", vm.klondikeDraw == 3) { vm.pickKlondikeDraw(3) }
+        DropdownMenuItem(text = { Text("The draw changes from the next new game", style = MaterialTheme.typography.bodySmall) }, onClick = {}, enabled = false)
     }
 }
 
@@ -509,7 +515,7 @@ fun StackSemantics(vm: GameViewModel, layout: TableLayout) {
             spot.pile == Pile.Deck -> when {
                 table.variant == Variant.Spider -> "deal a card onto every column"
                 cards.isEmpty() -> "turn the deal over"
-                table.variant == Variant.Klondike -> "deal a card"
+                table.variant == Variant.Klondike -> if (table.draw == 1) "deal a card" else "deal three cards"
                 else -> "deal three cards"
             }
             selection != null -> if (selected) "deselect" else "move ${table.cards(selection.first)[selection.second].name} here"
