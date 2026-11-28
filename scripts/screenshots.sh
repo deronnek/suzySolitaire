@@ -4,7 +4,8 @@
 # folded.
 #
 # Each is a fresh install, in light mode, with a clean status bar (9:41 AM on Jan 9), showing the same game in
-# progress: AppStore/Screenshots/game-in-progress.json, put where the app keeps its saved game before it launches.
+# progress: AppStore/Screenshots/game-in-progress.json, put where the app keeps its saved game before it launches, in
+# the Café Racer deck (or CARD_FACES: SmallAbril, LargeAbril, Watercolor or Racer).
 # Run it again whenever the app's look changes:
 #
 #   scripts/screenshots.sh
@@ -16,6 +17,7 @@ cd "$(dirname "$0")/.."
 IPHONE_SIM=${IPHONE_SIM:-"iPhone 18 Pro Max"}
 IPAD_SIM=${IPAD_SIM:-"iPad Pro 13-inch (M5)"}
 DUO_SIM=${DUO_SIM:-"iPhone Duo"}
+CARD_FACES=${CARD_FACES:-Racer}
 # iPhone Duo needs the newest Xcode
 export DEVELOPER_DIR=${DEVELOPER_DIR:-$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)/Contents/Developer}
 BUNDLE_ID=net.dseelig.SuzeSolitaire
@@ -63,7 +65,7 @@ shoot() {
     local documents="$(xcrun simctl get_app_container "$sim" "$BUNDLE_ID" data)/Documents"
     mkdir -p "$documents"
     cp "$GAME" "$documents/SavedGame.json"
-    xcrun simctl launch "$sim" "$BUNDLE_ID" -ScreenshotOrientation "$3" >/dev/null
+    xcrun simctl launch "$sim" "$BUNDLE_ID" -ScreenshotOrientation "$3" -CardFaces "$CARD_FACES" >/dev/null
     # Let the deal finish and the launch screen fade (a simulator that was just booted takes longer)
     sleep 10
     xcrun simctl io "$sim" screenshot ${display:+--display=$display} "$file" >/dev/null 2>&1
