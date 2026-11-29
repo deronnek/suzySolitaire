@@ -5,7 +5,7 @@
 
 import UIKit
 
-// Help seeing moves: Hint in the "..." menu wiggles a card that can be played (or the deck, when only dealing helps),
+// Help seeing moves: Hint in the "..." menu wiggles a card that can be played (or the deck), whenever anything can be done,
 // and, if turned on in the menu, an outline (and a tick of haptic feedback) shows where the card being dragged would land.
 extension ViewController {
 
@@ -23,19 +23,28 @@ extension ViewController {
 
     // MARK: Hint
 
+    // Shows the next of the moves Hint found last time, while the table is as they left it, so a plan isn't dropped
+    // halfway for a move that undoes it
     func showHint() {
-        if let move = self.findMove() {
-            let index = move.from.cards.firstIndex { $0 === move.card } ?? move.from.cards.count - 1
-            self.wiggle(Array(move.from.cards[index...]).map { $0.view })
-            self.announce("Move the \(move.card.accessibilityName) to \(self.accessibilityName(of: move.to).lowercased())")
-            return
-        }
-        switch self.playState() {
-            case .needsDeal:
+        let table = self.table()
+        let planned = self.plannedHint.flatMap { $0.table == table ? $0.hint : nil }
+        self.plannedHint = nil
+        switch planned ?? table.hint(seen: self.visited.seen) {
+            case .moves(let moves):
+                guard let move = moves.first, let (card, from, to) = self.stackMove(move) else {
+                    return
+                }
+                if moves.count > 1 {
+                    self.plannedHint = (table.move(move), .moves(Array(moves.dropFirst())))
+                }
+                let index = from.cards.firstIndex { $0 === card } ?? from.cards.count - 1
+                self.wiggle(Array(from.cards[index...]).map { $0.view })
+                self.announce("Move the \(card.accessibilityName) to \(self.accessibilityName(of: to).lowercased())")
+            case .deal:
                 // The deck's top card, or its outline when it's empty and needs turning over
                 self.wiggle([self.deck?.cards.last?.view ?? self.deck?.view].compactMap { $0 })
                 self.announce(self.deck?.cards.isEmpty ?? true ? "Turn the deck over" : self.variant == .spider ? "Deal a card onto every column" : "Deal more cards")
-            default:
+            case nil:
                 self.updateNoMovesBanner(forHint: true)
         }
     }

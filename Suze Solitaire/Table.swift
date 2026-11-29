@@ -103,7 +103,7 @@ enum PlayState: Equatable {
 // of the card first dealt to the upper stacks, which every upper stack starts with: in Suze, whichever card is dealt
 // there, and in the other games an Ace.  hidden counts the cards face down at the bottom of each lower stack in Klondike
 // and Spider, suits how many suits Spider plays with, and draw how many cards Klondike deals at a time.
-struct Table: Equatable {
+struct Table: Hashable {
     var blind: [PlayingCard]
     var deck: [PlayingCard]
     var deal: [PlayingCard]
@@ -422,15 +422,16 @@ struct Table: Equatable {
         return shown
     }
 
-    func playState() -> PlayState {
+    // seen are the tables the game has been through since it last got further (see Visited), which moves leading back
+    // to don't count
+    func playState(seen: Set<Table> = []) -> PlayState {
         if self.variant != .suze {
-            return self.patiencePlayState()
+            return self.patiencePlayState(seen: seen)
         }
-        if self.findMove() != nil {
+        if self.findMove().map({ self.isUseful($0, seen: seen) }) == true || self.plan(seen: seen, lasting: seen.count >= Table.wanderLimit) != nil {
             return .canPlay
         }
-        let shown = self.deal.last
-        return self.cardsTheDeckWillDeal().contains { $0 != shown && self.destination(for: $0, from: .deal) != nil } ? .needsDeal : .stuck
+        return self.dealHelps(seen: seen) ? .needsDeal : .stuck
     }
 
     // The rank after rank, going up: a King is followed by an Ace

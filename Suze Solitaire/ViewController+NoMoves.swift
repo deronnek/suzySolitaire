@@ -28,7 +28,7 @@ extension ViewController {
     }
 
     func playState() -> PlayState {
-        return self.table().playState()
+        return self.table().playState(seen: self.visited.seen)
     }
 
     // Whether a visible card can make a move that gets somewhere
@@ -53,6 +53,8 @@ extension ViewController {
 
     // forHint shows the banner even when it's turned off or the game was just dealt
     func updateNoMovesBanner(forHint: Bool = false) {
+        // Called after every turn, so it notes each table the game goes through, which hints don't lead back to
+        self.visited.add(self.table())
         self.noMovesBannerTimer?.cancel()
         self.noMovesBannerTimer = nil
         var state = self.justWon || !(self.showsNoMoves || forHint) ? .canPlay : self.playState()

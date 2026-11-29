@@ -185,6 +185,10 @@ class ViewController: UIViewController {
     var deal: CardStack? = nil
     // FreeCell's free cells
     var cells = [CardStack]()
+    // The tables the game has been through since it last got further, which hints don't lead back to, and the table the
+    // last hint's move leaves with the moves Hint planned after it (see ViewController+Hints.swift)
+    var visited = Visited()
+    var plannedHint: (table: Table, hint: Hint)?
     // Which game is on the table (see ViewController+Variants.swift), and how many suits Spider's was dealt with
     var variant = ViewController.savedVariant
     var tableSuits = 4

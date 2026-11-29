@@ -259,14 +259,6 @@ extension Table {
         return nil
     }
 
-    // Whether any card at all can move anywhere, useful or not
-    func hasAnyMove() -> Bool {
-        let spots = self.spots
-        return spots.contains { from in
-            self.cards(from).indices.contains { i in spots.contains { self.canMove(from, i, to: $0) } }
-        }
-    }
-
     // Every card left is face up and out of the deck, so they can all go up, lowest first
     var patienceWinIsCertain: Bool {
         if self.variant == .spider || !self.deck.isEmpty || !self.deal.isEmpty || self.hidden.contains(where: { $0 > 0 }) || self.isWon {
@@ -279,19 +271,14 @@ extension Table {
         return table.isWon
     }
 
-    func patiencePlayState() -> PlayState {
-        if self.findMove() != nil {
+    func patiencePlayState(seen: Set<Table>) -> PlayState {
+        if self.findMove().map({ self.isUseful($0, seen: seen) }) == true || self.plan(seen: seen, lasting: seen.count >= Table.wanderLimit) != nil {
             return .canPlay
         }
-        switch self.variant {
-            case .klondike:
-                let shown = self.deal.last
-                return self.cardsTheDeckWillDeal().contains { $0 != shown && self.destination(for: $0, from: .deal) != nil } ? .needsDeal : .stuck
-            case .spider:
-                return self.canDeal ? .needsDeal : self.hasAnyMove() ? .canPlay : .stuck
-            default:
-                // There's always a free cell or column to shuffle cards through while one is empty
-                return self.hasAnyMove() ? .canPlay : .stuck
+        if self.dealHelps(seen: seen) {
+            return .needsDeal
         }
+        // FreeCell and Spider go on while any card can move, with a free cell or column to shuffle cards through
+        return self.variant != .klondike && seen.count < Table.wanderLimit && self.anyMove(seen: seen) != nil ? .canPlay : .stuck
     }
 }

@@ -319,15 +319,16 @@ data class Table(
         return shown
     }
 
-    fun playState(): PlayState {
+    // seen are the tables the game has been through since it last got further (see Visited), which moves leading back to
+    // don't count
+    fun playState(seen: Set<Table> = emptySet()): PlayState {
         if (variant != Variant.Suze) {
-            return patiencePlayState()
+            return patiencePlayState(seen)
         }
-        if (findMove() != null) {
+        if (findMove()?.let { usefulMove(it, seen) } == true || plan(seen, lasting = seen.size >= WANDER_LIMIT) != null) {
             return PlayState.CanPlay
         }
-        val shown = deal.lastOrNull()
-        return if (cardsTheDeckWillDeal().any { it != shown && destinationFor(it, Pile.Deal) != null }) PlayState.NeedsDeal else PlayState.Stuck
+        return if (dealHelps(seen)) PlayState.NeedsDeal else PlayState.Stuck
     }
 
     companion object {

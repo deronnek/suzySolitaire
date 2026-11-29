@@ -220,12 +220,6 @@ internal fun Table.patienceFindMove(): Move? {
     return null
 }
 
-// Whether any card at all can move anywhere, useful or not
-internal fun Table.hasAnyMove(): Boolean = spots.any { from ->
-    val stack = cards(from)
-    stack.indices.any { i -> spots.any { to -> canMove(from, i, to) } }
-}
-
 // Every card left is face up and out of the deck, so they can all go up, lowest first
 internal val Table.patienceWinIsCertain: Boolean
     get() {
@@ -240,17 +234,14 @@ internal val Table.patienceWinIsCertain: Boolean
         return table.isWon
     }
 
-internal fun Table.patiencePlayState(): PlayState {
-    if (findMove() != null) {
+internal fun Table.patiencePlayState(seen: Set<Table>): PlayState {
+    if (findMove()?.let { usefulMove(it, seen) } == true || plan(seen, lasting = seen.size >= WANDER_LIMIT) != null) {
         return PlayState.CanPlay
     }
-    return when (variant) {
-        Variant.Klondike -> {
-            val shown = deal.lastOrNull()
-            if (cardsTheDeckWillDeal().any { it != shown && destinationFor(it, Pile.Deal) != null }) PlayState.NeedsDeal else PlayState.Stuck
-        }
-        Variant.Spider -> if (canDeal) PlayState.NeedsDeal else if (hasAnyMove()) PlayState.CanPlay else PlayState.Stuck
-        // There's always a free cell or column to shuffle cards through while one is empty
-        else -> if (hasAnyMove()) PlayState.CanPlay else PlayState.Stuck
+    return when {
+        dealHelps(seen) -> PlayState.NeedsDeal
+        // FreeCell and Spider go on while any card can move, with a free cell or column to shuffle cards through
+        variant != Variant.Klondike && seen.size < WANDER_LIMIT && anyMove(seen) != null -> PlayState.CanPlay
+        else -> PlayState.Stuck
     }
 }

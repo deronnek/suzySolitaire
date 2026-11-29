@@ -201,6 +201,71 @@ class PatienceTest {
         assertEquals(1, session.game.wins)
     }
 
+    // A table from a game where no single move got anywhere, though moving the 9 of Hearts to the free cell lets the 5 of
+    // Clubs onto the 6 of Diamonds and the 3 of Clubs go up
+    private fun cards(text: String) = text.split(" ").filter { it.isNotEmpty() }.map {
+        val rank = when (val r = it.dropLast(1)) { "A" -> 1; "J" -> 11; "Q" -> 12; "K" -> 13; else -> r.toInt() }
+        card(rank, Suit.entries.first { suit -> suit.name.first() == it.last() })
+    }
+
+    @Test
+    fun hintLooksAFewMovesAheadWhenNoOneMoveGetsAnywhere() {
+        val table = Table(emptyList(), emptyList(), emptyList(), listOf(cards("AH"), cards("AD 2D"), cards("AC 2C"), emptyList()),
+            listOf(cards("AS 7D 7S 8C 10S 2S"), cards("JH 10H 5S 6S 8S 4D KS QD JC 10D"), cards("JS QH 4S 7H"),
+                   cards("JD 6H 8H 3H 3D 6C 7C 6D"), cards("4H 3S"), cards("2H QS KC 3C 5C 9H"), cards("9S 5H 9C 5D 9D"), cards("KD KH QC")),
+            1, Variant.FreeCell, cells = listOf(cards("10C"), cards("8D"), cards("4C"), emptyList()), hidden = List(8) { 0 })
+        assertTrue(table.isValid)
+        assertNull(table.findMove())
+        val hint = table.hint() as Hint.Moves
+        assertEquals(Move(Spot.lower(5), 5, Spot.cell(3)), hint.moves.first())
+        val after = hint.moves.fold(table) { t, move -> assertTrue(t.canMove(move.from, move.index, move.to)); t.move(move.from, move.index, move.to) }
+        assertEquals(table.upper.sumOf { it.size } + 1, after.upper.sumOf { it.size })
+        assertEquals(PlayState.CanPlay, table.playState())
+    }
+
+    @Test
+    fun hintSuggestsAnyMoveOrADealBeforeGivingUp() {
+        // Klondike with nothing useful to do: a deal that turns up nothing playable still beats no hint
+        val stuck = klondike(listOf(card(13, Suit.Spades)), deal = listOf(card(5, Suit.Hearts)))
+        assertNull(stuck.findMove())
+        assertTrue(stuck.hint() != null)
+        // With nothing to deal and no card that can move, there's nothing to suggest
+        val done = Table(emptyList(), emptyList(), emptyList(), List(4) { emptyList() },
+                         listOf(Card.all - card(2, Suit.Spades) + card(2, Suit.Spades)) + List(6) { emptyList() }, 1, Variant.Klondike,
+                         hidden = listOf(51) + List(6) { 0 })
+        assertNull(done.hint())
+        assertEquals(PlayState.Stuck, done.playState())
+    }
+
+    // Following hint after hint from a deal never comes back to a table without getting further first, nor wanders on
+    // without getting lastingly further, and ends with the game won or no hint left
+    @Test
+    fun followingHintsNeverGoesRoundInCircles() {
+        for (variant in Variant.entries) {
+            repeat(6) { game ->
+                var table = Table.deal(variant, Random(game), suits = listOf(1, 2, 4)[game % 3], draw = listOf(1, 3)[game % 2])
+                val visited = Visited()
+                var steps = 0
+                while (!table.isWon) {
+                    visited.add(table)
+                    val hint = table.hint(visited.seen) ?: break
+                    val before = table
+                    table = when (hint) {
+                        is Hint.Moves -> hint.moves.fold(table) { t, m -> visited.add(t); t.move(m.from, m.index, m.to) }
+                        Hint.Deal -> table.dealt()
+                    }
+                    val dealtToAPlay = hint == Hint.Deal && before.dealHelps(visited.seen)
+                    assertTrue("$variant game $game step $steps went back", dealtToAPlay || table !in visited.seen || table.gotFurtherThan(before))
+                    assertTrue("$variant game $game wandered", visited.seen.size <= WANDER_LIMIT + 3)
+                    assertTrue("$variant game $game never ended", ++steps < 3000)
+                }
+                if (!table.isWon) {
+                    assertEquals("$variant game $game", PlayState.Stuck, table.playState(visited.seen))
+                }
+            }
+        }
+    }
+
     // Plays thousands of moves picked at random, from hints and anything allowed, checking every card stays in play
     @Test
     fun randomPlayKeepsEveryTableValid() {
@@ -218,6 +283,12 @@ class PatienceTest {
                     table = if (move != null && random.nextInt(4) != 0) table.move(move.from, move.index, move.to) else table.dealt()
                     assertTrue("$variant after $move", table.isValid)
                     assertNotNull(table.playState())
+                    // A hint whenever anything at all can be done, and its moves can be made in turn
+                    val next = table.hint()
+                    assertEquals("$variant hint", table.candidateMoves().isNotEmpty() || table.canDeal, next != null)
+                    if (next is Hint.Moves) {
+                        next.moves.fold(table) { t, m -> assertTrue("$variant plan $m", t.canMove(m.from, m.index, m.to)); t.move(m.from, m.index, m.to) }
+                    }
                 }
             }
         }

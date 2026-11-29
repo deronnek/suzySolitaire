@@ -25,6 +25,8 @@ import kotlinx.coroutines.withContext
 import net.dseelig.suzesolitaire.game.Card
 import net.dseelig.suzesolitaire.game.Dealing
 import net.dseelig.suzesolitaire.game.Game
+import net.dseelig.suzesolitaire.game.Hint
+import net.dseelig.suzesolitaire.game.Move
 import net.dseelig.suzesolitaire.game.Pile
 import net.dseelig.suzesolitaire.game.PlayState
 import net.dseelig.suzesolitaire.game.SavedGame
@@ -32,7 +34,9 @@ import net.dseelig.suzesolitaire.game.Session
 import net.dseelig.suzesolitaire.game.Spot
 import net.dseelig.suzesolitaire.game.Table
 import net.dseelig.suzesolitaire.game.Variant
+import net.dseelig.suzesolitaire.game.Visited
 import net.dseelig.suzesolitaire.game.deal
+import net.dseelig.suzesolitaire.game.hint
 import net.dseelig.suzesolitaire.game.WinnableDeals
 import net.dseelig.suzesolitaire.store.PlayUpgradeStore
 import net.dseelig.suzesolitaire.store.PurchaseOutcome
@@ -108,6 +112,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var hint by mutableStateOf<HintTarget?>(null)
         private set
+    // The table the last hint's move leaves, and the moves Hint planned after it
+    private var planned: Pair<Table, Hint.Moves>? = null
+    // The tables the game has been through since it last got further, which hints don't lead back to
+    private val visited = Visited()
     var notice by mutableStateOf<Notice?>(null)
     // Something for TalkBack to read out, such as "New game dealt"; the serial makes repeats count
     var announcement by mutableStateOf<Pair<String, Int>?>(null)
@@ -329,6 +337,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         canUndo = session.canUndo
         autoMoves = session.autoMoves
         selection = selection?.takeIf { (spot, index) -> index < game.table.cards(spot).size }
+        visited.add(game.table)
         updateNoMoves()
         if (save) {
             save()
@@ -337,22 +346,32 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // MARK: Help
 
+    // Shows the next of the moves Hint found last time, while the table is as they left it, so a plan isn't dropped
+    // halfway for a move that undoes it
     fun showHint() {
         val table = game.table
-        val move = table.findMove()
+        val next = planned?.takeIf { it.first == table }?.second ?: table.hint(visited.seen)
+        planned = null
         serial += 1
-        if (move != null) {
-            hint = HintTarget(table.cards(move.from).drop(move.index), deck = false, serial = serial)
-            announce("Move the ${table.cards(move.from)[move.index].name} to ${table.name(move.to).lowercase()}")
-            return
+        when (next) {
+            is Hint.Moves -> {
+                val move = next.moves.first()
+                if (next.moves.size > 1) {
+                    planned = table.move(move.from, move.index, move.to) to Hint.Moves(next.moves.drop(1))
+                }
+                point(move, table)
+            }
+            Hint.Deal -> {
+                hint = HintTarget(emptyList(), deck = true, serial = serial)
+                announce(if (table.deck.isEmpty()) "Turn the deck over" else if (variant == Variant.Spider) "Deal a card onto every column" else "Deal more cards")
+            }
+            null -> updateNoMoves(forHint = true)
         }
-        if (table.playState() == PlayState.NeedsDeal) {
-            hint = HintTarget(emptyList(), deck = true, serial = serial)
-            announce(if (table.deck.isEmpty()) "Turn the deck over" else if (variant == Variant.Spider) "Deal a card onto every column" else "Deal more cards")
-        }
-        else {
-            updateNoMoves(forHint = true)
-        }
+    }
+
+    private fun point(move: Move, table: Table) {
+        hint = HintTarget(table.cards(move.from).drop(move.index), deck = false, serial = serial)
+        announce("Move the ${table.cards(move.from)[move.index].name} to ${table.name(move.to).lowercase()}")
     }
 
     // Any touch, even picking up a card and letting go without moving it, puts the no-moves banner off again
@@ -368,7 +387,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             noMoves = null
             return
         }
-        val state = game.table.playState().takeIf { it != PlayState.CanPlay }
+        val state = game.table.playState(visited.seen).takeIf { it != PlayState.CanPlay }
         val wait = NO_MOVES_DELAY_MS - (System.currentTimeMillis() - lastTouchAt)
         if (state != null && !forHint && wait > 0) {
             noMoves = null

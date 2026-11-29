@@ -2170,6 +2170,75 @@ extension Suze_SolitaireTests {
         }
     }
 
+    // Cards written as "10C 8D AS", suits counted as the views' tags are (Clubs, Diamonds, Hearts, then Spades)
+    private func cards(_ text: String) -> [PlayingCard] {
+        text.split(separator: " ").map { word in
+            let rank = ["A": 1, "J": 11, "Q": 12, "K": 13][String(word.dropLast())] ?? Int(word.dropLast())!
+            return PlayingCard.of(rank, Array("CDHS").firstIndex(of: word.last!)!)
+        }
+    }
+
+    // A game where no single move got anywhere, though moving the 9 of Hearts to the free cell lets the 5 of Clubs onto the
+    // 6 of Diamonds and the 3 of Clubs go up (the Android app's tests have the same table)
+    func testHintLooksAFewMovesAheadWhenNoOneMoveGetsAnywhere() {
+        let table = Table(blind: [], deck: [], deal: [], upper: [cards("AH"), cards("AD 2D"), cards("AC 2C"), []],
+                          lower: [cards("AS 7D 7S 8C 10S 2S"), cards("JH 10H 5S 6S 8S 4D KS QD JC 10D"), cards("JS QH 4S 7H"),
+                                  cards("JD 6H 8H 3H 3D 6C 7C 6D"), cards("4H 3S"), cards("2H QS KC 3C 5C 9H"), cards("9S 5H 9C 5D 9D"),
+                                  cards("KD KH QC")],
+                          starter: 1, variant: .freeCell, cells: [cards("10C"), cards("8D"), cards("4C"), []], hidden: Array(repeating: 0, count: 8))
+        XCTAssertTrue(table.isValid)
+        XCTAssertNil(table.findMove())
+        guard case .moves(let moves) = table.hint() else {
+            return XCTFail("no hint")
+        }
+        XCTAssertEqual(moves.first, Move(from: .lower(5), index: 5, to: .cell(3)))
+        let after = moves.reduce(table) { table, move in
+            XCTAssertTrue(table.canMove(move.from, move.index, to: move.to))
+            return table.move(move)
+        }
+        XCTAssertEqual(after.upper.joined().count, table.upper.joined().count + 1)
+        XCTAssertEqual(table.playState(), .canPlay)
+    }
+
+    // Following hint after hint from a deal never comes back to a table without getting further first, nor wanders on
+    // without getting lastingly further, and ends with the game won or no hint left
+    func testFollowingHintsNeverGoesRoundInCircles() {
+        var generator = SeededGenerator(seed: 3)
+        for variant in Variant.allCases {
+            for game in 0..<4 {
+                var table = Table.deal(variant, suits: [1, 2, 4][game % 3], draw: [1, 3][game % 2], using: &generator)
+                var visited = Visited()
+                var steps = 0
+                while !table.isWon {
+                    visited.add(table)
+                    guard let hint = table.hint(seen: visited.seen) else {
+                        break
+                    }
+                    let before = table
+                    switch hint {
+                        case .moves(let moves):
+                            for move in moves {
+                                visited.add(table)
+                                table = table.move(move)
+                            }
+                        case .deal:
+                            table = table.dealt()
+                    }
+                    let dealtToAPlay = hint == .deal && before.dealHelps(seen: visited.seen)
+                    XCTAssertTrue(dealtToAPlay || !visited.seen.contains(table) || table.gotFurther(than: before), "\(variant) game \(game) step \(steps) went back")
+                    XCTAssertLessThanOrEqual(visited.seen.count, Table.wanderLimit + 3, "\(variant) game \(game) wandered")
+                    steps += 1
+                    guard steps < 3000 else {
+                        return XCTFail("\(variant) game \(game) never ended")
+                    }
+                }
+                if !table.isWon {
+                    XCTAssertEqual(table.playState(seen: visited.seen), .stuck, "\(variant) game \(game)")
+                }
+            }
+        }
+    }
+
     // The Android app's tests found these moves win Suze deals under its rules (see scripts/winnable-deals.py); the Swift
     // rules must agree, move for move
     func testTheSwiftRulesWinWhatTheAndroidRulesWin() throws {
