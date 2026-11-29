@@ -238,6 +238,10 @@ class ViewController: UIViewController {
             self.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
         }
         #if DEBUG
+        // -ShowHowToPlay YES opens the rules, to see them in the simulator
+        if UserDefaults.standard.bool(forKey: "ShowHowToPlay") && self.navigationController?.topViewController == self {
+            self.showHowToPlay()
+        }
         // scripts/win-video.sh passes -FinishTurnAfter <seconds> to put up the saved game's next card untouched, which
         // the rest follow up when the win is certain
         let finishAfter = UserDefaults.standard.double(forKey: "FinishTurnAfter")

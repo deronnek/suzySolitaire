@@ -1785,6 +1785,23 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(text.hasPrefix("1.\t"))
     }
 
+    func testHowToPlayShowsEachGamesNameAndHistoryAboveItsRules() {
+        for variant in Variant.allCases {
+            let text = HowToPlayViewController.pageText(for: variant).string
+            XCTAssertTrue(text.hasPrefix(variant.title + "\n" + HowToPlayViewController.history(for: variant) + "\nRules\n1.\t"), variant.title)
+            XCTAssertTrue(text.hasSuffix(HowToPlayViewController.rulesText(for: variant).string), variant.title)
+        }
+        // It starts on the game being played, and the picker switches it
+        UserDefaults.standard.set(Variant.spider.rawValue, forKey: ViewController.variantKey)
+        let page = HowToPlayViewController()
+        page.loadViewIfNeeded()
+        XCTAssertEqual(page.picker.selectedSegmentIndex, Variant.allCases.firstIndex(of: .spider))
+        XCTAssertTrue(page.textView.text.hasPrefix("Spider\n"))
+        page.picker.selectedSegmentIndex = 1
+        page.picker.sendActions(for: .valueChanged)
+        XCTAssertTrue(page.textView.text.hasPrefix("Klondike\n"))
+    }
+
     func testRestoreRejectsInvalidBoard() throws {
         var board = ViewController.SavedGame.Board(fub: tags(vc.fub), deck: tags(vc.deck), deal: tags(vc.deal),
                                                    suitStacks: vc.suitStacks.map(tags), cardStacks: vc.cardStacks.map(tags))

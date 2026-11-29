@@ -29,7 +29,9 @@ import net.dseelig.suzesolitaire.game.Game
 import net.dseelig.suzesolitaire.game.SavedGame
 import net.dseelig.suzesolitaire.game.Suit
 import net.dseelig.suzesolitaire.game.Table
+import net.dseelig.suzesolitaire.game.Variant
 import net.dseelig.suzesolitaire.store.FakeUpgradeStore
+import net.dseelig.suzesolitaire.ui.Rules
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -211,6 +213,11 @@ class TableScreenTest {
         compose.onNodeWithContentDescription("More").performClick()
         compose.onNodeWithText("How to Play").performClick()
         compose.onNodeWithContentDescription("1. Cards must alternate colors in the lower four stacks and count down.").assertExists()
+        compose.onNodeWithText(Rules.history(Variant.Suze)).assertExists()
+        // Another game's rules are a tab away
+        compose.onNodeWithText("FreeCell").performClick()
+        compose.onNodeWithText(Rules.history(Variant.FreeCell)).assertExists()
+        compose.onNodeWithContentDescription("1. ${Rules.freeCell[0]}").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("New Game").assertExists()
     }

@@ -5,7 +5,8 @@
 
 import UIKit
 
-// Shows the rules as a numbered list that wraps to the screen width and scrolls.
+// Shows each game's name, a little of its history and its rules as a numbered list, which wraps to the screen width
+// and scrolls.  It starts on the game being played, and the picker at the top shows any other.
 class HowToPlayViewController: UIViewController {
 
     // Each game's rules, as the Android app has them, with the swipes only the iPhone and iPad have
@@ -69,13 +70,38 @@ class HowToPlayViewController: UIViewController {
         "Swipe in from the left edge to the middle to undo, or from the right edge for a hint.",
     ]
 
+    // A little about where each game comes from, shown above its rules, as the Android app has it
+    static func history(for variant: Variant) -> String {
+        switch variant {
+            case .suze:
+                return "Suze is a version of Canfield, which is said to be named for Richard A. Canfield, who ran a casino in Saratoga Springs, New York, in the 1890s. Players bought a deck for $50 and were paid $5 for every card they put up, which is where this game's money comes from. In Britain the game is known as Demon. This app is named for an aunt who learned it as a child."
+            case .klondike:
+                return "Klondike is probably the best-known solitaire of all. It's named for the Klondike Gold Rush in Canada's Yukon at the end of the 1890s, and it reached millions of computers as plain \"Solitaire\" with Windows 3.0 in 1990. In Britain it's sometimes called Canfield, the name Americans give to Suze's game."
+            case .freeCell:
+                return "FreeCell grew out of older games such as Baker's Game, which Martin Gardner wrote about in Scientific American in 1968. Paul Alfille made it into FreeCell on the PLATO computer system in 1978, and Windows brought it to a wide audience in the 1990s. Almost every deal can be won: of the first 32,000 deals in Windows, only number 11982 is thought to be impossible."
+            case .spider:
+                return "Spider is said to be named for a spider's eight legs, as there are eight runs to make. It's one of the best-loved games played with two decks, and it came with Windows from Windows Me in 2000. With one suit it's gentle; with four it's one of the hardest solitaire games to win."
+        }
+    }
+
+    // The game whose rules are showing: the one being played, until another is picked
+    var variant = ViewController.savedVariant
+    let picker   = UISegmentedControl(items: Variant.allCases.map(\.title))
     let textView = UITextView()
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let variant = ViewController.savedVariant
-        self.title = variant == .suze ? "How to Play" : "How to Play \(variant.title)"
+        self.title = "How to Play"
         self.view.backgroundColor = .systemBackground
+
+        self.picker.selectedSegmentIndex = Variant.allCases.firstIndex(of: self.variant) ?? 0
+        self.picker.accessibilityLabel   = "Game"
+        self.picker.addAction(UIAction { [unowned self] _ in
+            self.variant = Variant.allCases[self.picker.selectedSegmentIndex]
+            self.showRules()
+        }, for: .valueChanged)
+        self.picker.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(self.picker)
 
         self.textView.isEditable   = false
         self.textView.isSelectable = false
@@ -84,20 +110,52 @@ class HowToPlayViewController: UIViewController {
         self.textView.translatesAutoresizingMaskIntoConstraints = false
         self.view.addSubview(self.textView)
         NSLayoutConstraint.activate([
-            self.textView.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor),
+            self.picker.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            self.picker.leadingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
+            self.picker.trailingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
+            self.textView.topAnchor.constraint(equalTo: self.picker.bottomAnchor, constant: 4),
             self.textView.bottomAnchor.constraint(equalTo: self.view.bottomAnchor),
             self.textView.leadingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.leadingAnchor),
             self.textView.trailingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.trailingAnchor),
         ])
 
-        self.textView.attributedText = HowToPlayViewController.rulesText()
+        self.showRules()
         // Rebuild the text if the user changes their preferred text size
         self.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
-            self.textView.attributedText = HowToPlayViewController.rulesText()
+            self.showRules()
         }
     }
 
-    static func rulesText() -> NSAttributedString {
+    func showRules() {
+        self.textView.attributedText = HowToPlayViewController.pageText(for: self.variant)
+        self.textView.setContentOffset(.zero, animated: false)
+    }
+
+    // The game's name, its history, then its rules
+    static func pageText(for variant: Variant) -> NSAttributedString {
+        let titleFont   = UIFont.preferredFont(forTextStyle: .title1)
+        let headingFont = UIFont.preferredFont(forTextStyle: .headline)
+        let body        = UIFont.preferredFont(forTextStyle: .body)
+        let spaced = NSMutableParagraphStyle()
+        spaced.lineSpacing      = 2
+        spaced.paragraphSpacing = body.lineHeight * 0.8
+
+        let text = NSMutableAttributedString()
+        text.append(NSAttributedString(string: variant.title + "\n", attributes: [
+            .font: UIFont(descriptor: titleFont.fontDescriptor.withSymbolicTraits(.traitBold)!, size: 0),
+            .foregroundColor: UIColor.label, .paragraphStyle: spaced, .accessibilityTextHeadingLevel: 1,
+        ]))
+        text.append(NSAttributedString(string: history(for: variant) + "\n", attributes: [
+            .font: body, .foregroundColor: UIColor.secondaryLabel, .paragraphStyle: spaced,
+        ]))
+        text.append(NSAttributedString(string: "Rules\n", attributes: [
+            .font: headingFont, .foregroundColor: UIColor.label, .paragraphStyle: spaced, .accessibilityTextHeadingLevel: 2,
+        ]))
+        text.append(rulesText(for: variant))
+        return text
+    }
+
+    static func rulesText(for variant: Variant = ViewController.savedVariant) -> NSAttributedString {
         let font = UIFont.preferredFont(forTextStyle: .body)
 
         // Hang wrapped lines under the rule text rather than under its number
@@ -111,7 +169,7 @@ class HowToPlayViewController: UIViewController {
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.label, .paragraphStyle: paragraph]
         let boldFont = UIFont(descriptor: font.fontDescriptor.withSymbolicTraits(.traitBold)!, size: 0)
         let text = NSMutableAttributedString()
-        for (i, rule) in rules.enumerated() {
+        for (i, rule) in rules(for: variant).enumerated() {
             text.append(NSAttributedString(string: (i == 0 ? "" : "\n") + "\(i + 1).\t", attributes: attributes))
             // Words between *asterisks* are shown in bold
             for (j, piece) in rule.components(separatedBy: "*").enumerated() {

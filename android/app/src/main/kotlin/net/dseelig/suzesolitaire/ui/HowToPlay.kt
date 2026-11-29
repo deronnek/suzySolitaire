@@ -1,5 +1,6 @@
 package net.dseelig.suzesolitaire.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,23 +8,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import net.dseelig.suzesolitaire.R
@@ -36,6 +48,14 @@ object Rules {
         Variant.Klondike -> klondike
         Variant.FreeCell -> freeCell
         Variant.Spider -> spider
+    }
+
+    // A little about where each game comes from, shown above its rules, as the iOS app has it
+    fun history(variant: Variant): String = when (variant) {
+        Variant.Suze -> "Suze is a version of Canfield, which is said to be named for Richard A. Canfield, who ran a casino in Saratoga Springs, New York, in the 1890s. Players bought a deck for \$50 and were paid \$5 for every card they put up, which is where this game's money comes from. In Britain the game is known as Demon. This app is named for an aunt who learned it as a child."
+        Variant.Klondike -> "Klondike is probably the best-known solitaire of all. It's named for the Klondike Gold Rush in Canada's Yukon at the end of the 1890s, and it reached millions of computers as plain \"Solitaire\" with Windows 3.0 in 1990. In Britain it's sometimes called Canfield, the name Americans give to Suze's game."
+        Variant.FreeCell -> "FreeCell grew out of older games such as Baker's Game, which Martin Gardner wrote about in Scientific American in 1968. Paul Alfille made it into FreeCell on the PLATO computer system in 1978, and Windows brought it to a wide audience in the 1990s. Almost every deal can be won: of the first 32,000 deals in Windows, only number 11982 is thought to be impossible."
+        Variant.Spider -> "Spider is said to be named for a spider's eight legs, as there are eight runs to make. It's one of the best-loved games played with two decks, and it came with Windows from Windows Me in 2000. With one suit it's gentle; with four it's one of the hardest solitaire games to win."
     }
 
     private val autoMoves: List<String> = listOf(
@@ -87,26 +107,48 @@ object Rules {
     }
 }
 
-// The rules as a numbered list that wraps and scrolls, in the system font at the size set in Settings
+// Each game's name, a little of its history and its rules as a numbered list, which wraps and scrolls, in the system
+// font at the size set in Settings.  It starts on the game being played, and the tabs at the top show any other.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HowToPlayScreen(variant: Variant, onBack: () -> Unit) {
+    var shown by rememberSaveable { mutableStateOf(variant) }
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val list = rememberLazyListState()
+    LaunchedEffect(shown) { list.scrollToItem(0) }
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { Text(if (variant == Variant.Suze) "How to Play" else "How to Play ${variant.title}") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Back") }
-                },
-                scrollBehavior = scroll,
-            )
+            Column {
+                TopAppBar(
+                    title = { Text("How to Play") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Back") }
+                    },
+                    scrollBehavior = scroll,
+                )
+                PrimaryScrollableTabRow(selectedTabIndex = shown.ordinal, edgePadding = 16.dp) {
+                    Variant.entries.forEach {
+                        Tab(selected = it == shown, onClick = { shown = it }, text = { Text(it.title) })
+                    }
+                }
+            }
         },
     ) { padding ->
-        LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 8.dp,
+        LazyColumn(state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 16.dp,
             bottom = padding.calculateBottomPadding() + 24.dp)) {
-            itemsIndexed(Rules.rules(variant)) { i, rule ->
+            item {
+                Text(shown.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                     modifier = Modifier.semantics { heading() })
+            }
+            item {
+                Text(Rules.history(shown), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                     modifier = Modifier.padding(top = 12.dp, bottom = 20.dp))
+            }
+            item {
+                Text("Rules", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp).semantics { heading() })
+            }
+            itemsIndexed(Rules.rules(shown)) { i, rule ->
                 val text = Rules.styled(rule)
                 Row(Modifier.padding(vertical = 8.dp).clearAndSetSemantics { contentDescription = "${i + 1}. ${text.text}" }) {
                     Text("${i + 1}.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(36.dp))
