@@ -244,11 +244,16 @@ class Session(game: Game, var autoMoves: Boolean = false, var unlimitedUndo: Boo
         justDealtNewGame = false
     }
 
-    // Puts a saved game on the table, with nothing to undo
-    fun restore(saved: Game) {
+    // The game before each turn, oldest first, for saving.  Right after New Game, it's left out, as the game New Game
+    // replaced can only be brought back until the first turn, and not after the app's been closed.
+    val savedHistory: List<Game> get() = if (justDealtNewGame) emptyList() else history.toList()
+
+    // Puts a saved game on the table, with the turns before it for Unlimited Undo to take back
+    fun restore(saved: Game, turns: List<Game> = emptyList()) {
         game = saved
         restartClock()
         history.clear()
+        history.addAll(turns)
         lastTurnUndoable = false
         justDealtNewGame = false
     }

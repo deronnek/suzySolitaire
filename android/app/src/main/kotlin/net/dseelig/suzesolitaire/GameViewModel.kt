@@ -159,6 +159,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun session(variant: Variant): Session = sessions.getOrPut(variant) {
         val loaded = runCatching { savedGameFile(variant).readText() }.getOrNull()?.let(SavedGame::decode)
         val session = Session(loaded?.game ?: Game.first(variant, suits = spiderSuits, draw = klondikeDraw), autoMoves = loaded?.autoMoves ?: false)
+        loaded?.game?.let { session.restore(it, loaded.history) }
         if (loaded != null && loaded.game == null) {
             // The saved game had been won (or couldn't be read), so deal a new one
             val cost = if (variant == Variant.Suze) Game.GAME_COST else 0
@@ -595,10 +596,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun savedGameFile(variant: Variant) =
         File(getApplication<Application>().filesDir, if (variant == Variant.Suze) "SavedGame.json" else "SavedGame-${variant.name}.json")
 
+    // Written a save at a time, in order, off the main thread, as the undo history can make it long
+    private val saving = Dispatchers.IO.limitedParallelism(1)
+
     private fun save() {
-        val text = SavedGame.encode(session.current, session.autoMoves)
+        val game = session.current
+        val autoMoves = session.autoMoves
+        val history = session.savedHistory
         val savedGameFile = savedGameFile(variant)
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(saving) {
+            val text = SavedGame.encode(game, autoMoves, history)
             runCatching {
                 val temp = File(savedGameFile.parentFile, savedGameFile.name + ".tmp")
                 temp.writeText(text)

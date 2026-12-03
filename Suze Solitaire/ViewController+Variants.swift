@@ -340,6 +340,11 @@ extension ViewController {
                 self.initTable()
                 self.startGameStats()
             }
+            else {
+                // The turns before it, for Unlimited Undo, as far as they're all this game's own
+                let turns = saved.history ?? []
+                self.undoHistory = Array(turns.reversed().prefix { $0.board != nil && ($0.variant ?? .suze) == self.variant }.reversed())
+            }
         }
         else {
             self.score  = self.variant == .suze ? -45 : 0

@@ -115,7 +115,8 @@ class ViewController: UIViewController {
     var activeCardSourceStack:      CardStack? = nil
     // Until the first move or deal after New Game, the game Undo would bring back (see ViewController+NewGameUndo.swift)
     var gameBeforeNewGame: SavedGame? = nil
-    // The table before each turn this session, oldest first, for Unlimited Undo (see ViewController+UnlimitedUndo.swift)
+    // The table before each turn, oldest first, for Unlimited Undo (see ViewController+UnlimitedUndo.swift), saved with the
+    // game
     var undoHistory = [SavedGame]() {
         didSet {
             self.refreshUndo()
@@ -316,6 +317,9 @@ class ViewController: UIViewController {
         var variant:          Variant?   = nil
         var suits:            Int?       = nil
         var draw:             Int?       = nil
+        // The game before each turn, oldest first, for Unlimited Undo to take back after the app's been closed; nil in
+        // the snapshots themselves, and in games saved before it was kept
+        var history:          [SavedGame]? = nil
     }
     
     static var savedGameURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("SavedGame.json")
@@ -341,8 +345,13 @@ class ViewController: UIViewController {
     }
     
     @objc func saveGame() {
-        guard let game = self.currentGame() else {
+        guard var game = self.currentGame() else {
             return
+        }
+        // Right after New Game, the game it replaced can only be brought back until the first turn, and not once the app's
+        // been closed, so the turns before it aren't kept
+        if game.board != nil, self.gameBeforeNewGame == nil, !self.undoHistory.isEmpty {
+            game.history = self.undoHistory
         }
         do {
             try JSONEncoder().encode(game).write(to: ViewController.savedGameURL(for: self.variant), options: .atomic)

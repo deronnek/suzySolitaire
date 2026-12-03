@@ -1843,6 +1843,38 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertFalse(vc.canUndo, "back to the start")
     }
 
+    // The app can be closed while it's in the background, and the game is put back from its save
+    func testUnlimitedUndoReachesTheStartOfTheGameAfterTheAppIsClosed() {
+        vc.hasUnlimitedUndo = true
+        var tables = [allStacks(vc).map(tags)]
+        for _ in 0..<4 {
+            vc.tapDeck()
+            vc.finishTurn()
+            tables.append(allStacks(vc).map(tags))
+        }
+        vc.saveGame()
+        vc.clearTable()
+        vc.undoHistory.removeAll()
+        vc.loadGame()
+        vc.redrawTable()
+        XCTAssertEqual(allStacks(vc).map(tags), tables.last)
+        for table in tables.dropLast().reversed() {
+            XCTAssertTrue(vc.canUndo)
+            vc.undoMove(self)
+            XCTAssertEqual(allStacks(vc).map(tags), table)
+        }
+        XCTAssertFalse(vc.canUndo, "back to the start")
+
+        // Nor does playing another game and coming back lose the turns
+        vc.tapDeck()
+        vc.finishTurn()
+        vc.switchGame(to: .klondike)
+        vc.switchGame(to: .suze)
+        XCTAssertTrue(vc.canUndo)
+        vc.undoMove(self)
+        XCTAssertEqual(allStacks(vc).map(tags), tables.first)
+    }
+
     func testUnlimitedUndoTakesBackAutoMovesWithTheTurn() throws {
         setUpBoard(lower: deadLowerStacks(), deal: [take(4, .Hearts)], fub: [take(1, .Clubs)])
         // Snapshots are of whole games, so the rest of the cards go in the deck

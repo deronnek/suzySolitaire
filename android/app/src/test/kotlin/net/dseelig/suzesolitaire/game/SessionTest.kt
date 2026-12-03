@@ -208,6 +208,42 @@ class SessionTest {
     }
 
     @Test
+    fun unlimitedUndoReachesTheStartOfTheGameAfterTheAppIsClosed() {
+        for (variant in listOf(Variant.Suze, Variant.Klondike)) {
+            val s = Session(Game.first(variant, Random(3)), unlimitedUndo = true)
+            val start = s.table
+            repeat(5) { assertTrue(s.deal()) }
+            val saved = SavedGame.decode(SavedGame.encode(s.current, autoMoves = false, s.savedHistory))!!
+            assertEquals(5, saved.history.size)
+            // Opened again: every turn can still be taken back
+            val reopened = Session(saved.game!!, unlimitedUndo = true)
+            reopened.restore(saved.game!!, saved.history)
+            assertEquals(s.table, reopened.table)
+            repeat(5) { assertTrue(reopened.undo()) }
+            assertEquals(start, reopened.table)
+            assertFalse(reopened.canUndo)
+        }
+        // Without Unlimited Undo, nothing to take back after reopening, as before
+        val s = session()
+        assertTrue(s.deal())
+        val saved = SavedGame.decode(SavedGame.encode(s.current, autoMoves = false, s.savedHistory))!!
+        val reopened = Session(saved.game!!)
+        reopened.restore(saved.game!!, saved.history)
+        assertFalse(reopened.canUndo)
+    }
+
+    @Test
+    fun theGameNewGameReplacedIsntSaved() {
+        val s = session(unlimited = true)
+        assertTrue(s.deal())
+        s.newGame(Random(2))
+        assertTrue(s.canUndo)
+        assertTrue(s.savedHistory.isEmpty())
+        assertTrue(s.deal())
+        assertEquals(1, s.savedHistory.size)
+    }
+
+    @Test
     fun noMovesAfterAWin() {
         val upper = Suit.entries.map { suit -> (1..13).map { card(it, suit) } }
         val s = Session(Game(Table(emptyList(), emptyList(), emptyList(), upper, List(4) { emptyList() }, 1), 0, 1, 0, won = true))
