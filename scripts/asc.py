@@ -4,6 +4,12 @@
 
 import base64, json, os, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pq_tls import require_post_quantum
+
+# Over TLS with a post-quantum key exchange, or not at all (see pq_tls.py)
+require_post_quantum()
+
 API = "https://api.appstoreconnect.apple.com"
 
 # Read the key settings from scripts/testflight.local.env when they aren't already in the environment

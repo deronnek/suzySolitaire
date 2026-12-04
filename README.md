@@ -86,7 +86,10 @@ needs no Apple Account; the app doesn't check the real App Store while it hosts 
 | `scripts/debug-unlock.sh` | Signs a phone's code (long-press the score to see it) to unlock the Debug menu on that phone, iOS or Android, with a private key kept outside the repo. |
 | `scripts/appstore-iap.py` | Sets up the Unlimited Undo in-app purchase in App Store Connect: name, description, price, territories and review screenshot. |
 
-The App Store Connect scripts share their API helpers in `scripts/asc.py`.
+The App Store Connect scripts share their API helpers in `scripts/asc.py`, and the Google Play ones in `scripts/play.py`.
+Both talk to the APIs only over TLS with a post-quantum key exchange (X25519MLKEM768), which needs Python built with
+OpenSSL 3.5 or later (`brew install python`); under the Python macOS ships with, they run themselves again with
+Homebrew's (see `scripts/pq_tls.py`).
 
 ## Android
 

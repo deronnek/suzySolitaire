@@ -1701,26 +1701,40 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertNotNil(card.view.layer.animation(forKey: "hint"))
     }
 
-    func testUndoSwipesDontStartBesideTheLeftmostCards() {
+    func testEdgeSwipesStartOnlyBelowTheCardsAtThatEdge() {
         // An iPad in landscape, where there's little room below the cards
         vc.view.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
         vc.redrawTable()
-        let leftmost = vc.leftmostStacks()
-        XCTAssertFalse(leftmost.isEmpty)
-        let column = leftmost.max { $0.maxY < $1.maxY }!
-        let below = CGPoint(x: 4, y: column.maxY + 40), among = CGPoint(x: 4, y: column.midY)
-        XCTAssertTrue(vc.edgeSwipeCanBegin(from: .left, at: below))
-        XCTAssertFalse(vc.edgeSwipeCanBegin(from: .left, at: among))
-        // Level with the columns of cards further in, the swipe still starts
-        XCTAssertTrue(vc.edgeSwipeCanBegin(from: .left, at: CGPoint(x: 4, y: vc.cardStacks[0]!.view.frame.midY)))
-        // Hints come from anywhere along the right edge
-        XCTAssertTrue(vc.edgeSwipeCanBegin(from: .right, at: CGPoint(x: vc.view.bounds.width - 4, y: among.y)))
+        for edge in [UIRectEdge.left, .right] {
+            let x = edge == .left ? 4 : vc.view.bounds.width - 4
+            let nearest = vc.cardsNearest(edge)
+            XCTAssertFalse(nearest.isEmpty)
+            let bottom = nearest.map(\.maxY).max()!
+            XCTAssertTrue(vc.edgeSwipeCanBegin(from: edge, at: CGPoint(x: x, y: bottom + 40)))
+            for frame in nearest {
+                XCTAssertFalse(vc.edgeSwipeCanBegin(from: edge, at: CGPoint(x: x, y: frame.midY)))
+            }
+        }
+    }
+
+    func testEdgeSwipesDontStartBesideAFannedColumn() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.switchGame(to: .klondike)
+        vc.redrawTable()
+        for (edge, column) in [(UIRectEdge.left, vc.cardStacks.first!!), (.right, vc.cardStacks.last!!)] {
+            // The last card of the column nearest the edge, fanned down below the rest
+            let card = try! XCTUnwrap(column.cards.last)
+            let frame = vc.view.convert(card.view.frame, from: card.view.superview!)
+            let x = edge == .left ? 4 : vc.view.bounds.width - 4
+            XCTAssertFalse(vc.edgeSwipeCanBegin(from: edge, at: CGPoint(x: x, y: frame.maxY - 4)))
+            XCTAssertTrue(vc.edgeSwipeCanBegin(from: edge, at: CGPoint(x: x, y: frame.maxY + 40)))
+        }
     }
 
     func testEdgeSwipesWaitOutTheCelebration() {
         vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         vc.redrawTable()
-        let below = CGPoint(x: 4, y: vc.leftmostStacks().map(\.maxY).max()! + 40)
+        let below = CGPoint(x: 4, y: (vc.cardsNearest(.left) + vc.cardsNearest(.right)).map(\.maxY).max()! + 40)
         XCTAssertTrue(vc.edgeSwipeCanBegin(from: .left, at: below))
         restoreWonTable(vc)
         vc.finishTurn()
