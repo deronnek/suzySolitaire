@@ -1009,7 +1009,8 @@ class ViewController: UIViewController {
             // Cards under the top of the blind and deal can't be played, and picking one up would drag the blank cards above it;
             // nor can face-down cards, or in the other games cards that couldn't move with the ones on top of them
             if (stack?.stackType == .fub || stack?.stackType == .deal) && card !== stack?.cards.last || !self.canPickUp(card!, in: stack!) {
-                self.activeCard = nil
+                self.activeCard            = nil
+                self.activeCardSourceStack = nil
             }
             else {
                 self.activeCard            = card
@@ -1022,7 +1023,8 @@ class ViewController: UIViewController {
             }
         }
         else {
-            self.activeCard = nil
+            self.activeCard            = nil
+            self.activeCardSourceStack = nil
             // The table itself or an empty stack's outline, not a banner
             let stackViews = self.allStacks.map { $0.view }
             if viewTapped === self.view || stackViews.contains(where: { $0 === viewTapped }) {
@@ -1121,8 +1123,10 @@ class ViewController: UIViewController {
             }
             else if(droppedOnCardStack?.stackType == .cardstack || droppedOnCardStack?.stackType == .suitstack || droppedOnCardStack?.stackType == .cell) {
                 let droppedOnCard = droppedOnCardStack!.cards.last
-                if self.acceptCardMove(sourceStack: self.activeCardSourceStack!, destinationStack: droppedOnCardStack!, onTopOfCard: droppedOnCard) {
-                    self.performMove(card: self.activeCard!, from: self.activeCardSourceStack!, to: droppedOnCardStack!)
+                // No card picked up (say, a touch on one that couldn't move) has nothing to drop
+                if let card = self.activeCard, let source = self.activeCardSourceStack,
+                   self.acceptCardMove(sourceStack: source, destinationStack: droppedOnCardStack!, onTopOfCard: droppedOnCard) {
+                    self.performMove(card: card, from: source, to: droppedOnCardStack!)
                 }
                 else {
                     // Card move to cardstack or suitstack cancelled because it wasn't accepted

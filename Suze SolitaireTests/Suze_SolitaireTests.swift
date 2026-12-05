@@ -1415,6 +1415,31 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(vc.activeCard === fub.cards.last)
     }
 
+    // A card that can't be picked up, dragged onto a column, leaves the table as it was, even as the first touch since
+    // the app opened, when no card has been picked up yet
+    func testDraggingACardThatCantBePickedUpChangesNothing() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.switchGame(to: .klondike)
+        vc.redrawTable()
+        let before = vc.table()
+        let faceDown = vc.cardStacks.last!!.cards.first!
+        let column = vc.cardStacks[1]!.view
+        let over = CGPoint(x: column.frame.midX, y: column.frame.minY + 10)
+        vc.beginTouch(at: vc.view.convert(faceDown.view.center, from: faceDown.view.superview), on: faceDown.view)
+        XCTAssertNil(vc.activeCard)
+        vc.endTouch(at: over)
+        XCTAssertEqual(vc.table(), before)
+
+        // Nor does it after another card has been picked up and put back
+        let top = vc.cardStacks[0]!.cards.last!
+        vc.beginTouch(at: vc.view.convert(top.view.center, from: top.view.superview), on: top.view)
+        vc.endTouch(at: vc.view.convert(top.view.center, from: top.view.superview))
+        vc.beginTouch(at: .zero, on: faceDown.view)
+        XCTAssertNil(vc.activeCardSourceStack)
+        vc.endTouch(at: over)
+        XCTAssertEqual(vc.table(), before)
+    }
+
     func testTappingTheTableDeals() {
         vc.redrawTable()
         let deckCount = vc.deck!.cards.count
