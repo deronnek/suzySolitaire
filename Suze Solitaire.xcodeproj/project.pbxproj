@@ -24,6 +24,7 @@
 		0BAA5E1A2E9C0000000000F5 /* Table.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BAA5E1A2E9C0000000000F4 /* Table.swift */; };
 		0BAA5E1A2E9C0000000000F3 /* WinnableDeals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BAA5E1A2E9C0000000000F2 /* WinnableDeals.swift */; };
 		0BAA5E1A2E9C0000000000FB /* Hints.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BAA5E1A2E9C0000000000FA /* Hints.swift */; };
+		0BAA5E1A2E9C0000000001F1 /* FreeCellSolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BAA5E1A2E9C0000000001F0 /* FreeCellSolver.swift */; };
 		0BAA5E1A2E9C000000000011 /* ViewController+Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BAA5E1A2E9C000000000010 /* ViewController+Appearance.swift */; };
 		0BAA5E1A2E9C000000000013 /* ViewController+Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BAA5E1A2E9C000000000012 /* ViewController+Controls.swift */; };
 		0B1A2B601CD297C6008C7B87 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1A2B5F1CD297C6008C7B87 /* ViewController.swift */; };
@@ -73,6 +74,7 @@
 		0BAA5E1A2E9C0000000000F4 /* Table.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Table.swift; sourceTree = "<group>"; };
 		0BAA5E1A2E9C0000000000F2 /* WinnableDeals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WinnableDeals.swift; sourceTree = "<group>"; };
 		0BAA5E1A2E9C0000000000FA /* Hints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hints.swift; sourceTree = "<group>"; };
+		0BAA5E1A2E9C0000000001F0 /* FreeCellSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreeCellSolver.swift; sourceTree = "<group>"; };
 		0BAA5E1A2E9C000000000010 /* ViewController+Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Appearance.swift"; sourceTree = "<group>"; };
 		0BAA5E1A2E9C000000000012 /* ViewController+Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Controls.swift"; sourceTree = "<group>"; };
 		0B1A2B5F1CD297C6008C7B87 /* ViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
@@ -171,6 +173,7 @@
 				0BAA5E1A2E9C0000000000F4 /* Table.swift */,
 				0BAA5E1A2E9C0000000000F2 /* WinnableDeals.swift */,
 				0BAA5E1A2E9C0000000000FA /* Hints.swift */,
+				0BAA5E1A2E9C0000000001F0 /* FreeCellSolver.swift */,
 				0BAA5E1A2E9C000000000010 /* ViewController+Appearance.swift */,
 				0BAA5E1A2E9C000000000012 /* ViewController+Controls.swift */,
 				0BAA5E1A2E9C000000000008 /* ViewController+Accessibility.swift */,
@@ -332,6 +335,7 @@
 				0BAA5E1A2E9C0000000000F5 /* Table.swift in Sources */,
 				0BAA5E1A2E9C0000000000F3 /* WinnableDeals.swift in Sources */,
 				0BAA5E1A2E9C0000000000FB /* Hints.swift in Sources */,
+				0BAA5E1A2E9C0000000001F1 /* FreeCellSolver.swift in Sources */,
 				0BAA5E1A2E9C000000000011 /* ViewController+Appearance.swift in Sources */,
 				0BAA5E1A2E9C000000000013 /* ViewController+Controls.swift in Sources */,
 				0BAA5E1A2E9C000000000009 /* ViewController+Accessibility.swift in Sources */,

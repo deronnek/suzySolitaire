@@ -13,13 +13,16 @@ private const val PLAN_TABLES = 400
 // How many tables a game goes through without getting lastingly further before Hint suggests only moves that do
 const val WANDER_LIMIT = 60
 
-// What Hint suggests, so it always has something while anything new can be done: a move that gets somewhere (see
-// findMove); failing that, a few moves that together get somewhere (see plan); then dealing, if a card the deck turns up
-// could be played; then any other move; then dealing anyway.  None of them leads back to a table in seen, the ones the
-// game has been through since it last got lastingly further (see Visited), so following hints never goes round in
-// circles.  Nor do they wander on without getting anywhere: once seen reaches WANDER_LIMIT, Hint suggests only moves
+// What Hint suggests.  In FreeCell, the moves that win, if the solver finds them (see FreeCellSolver).  Otherwise, so it
+// always has something while anything new can be done: a move that gets somewhere (see findMove); failing that, a few
+// moves that together get somewhere (see plan); then dealing, if a card the deck turns up could be played; then any
+// other move; then dealing anyway.  None of them leads back to a table in seen, the ones the game has been through
+// since it last got lastingly further (see Visited), so following hints never goes round in circles.  Nor do they wander on without getting anywhere: once seen reaches WANDER_LIMIT, Hint suggests only moves
 // that get lastingly further, and if there's none, there's no hint, and no moves left.
 fun Table.hint(seen: Set<Table> = emptySet()): Hint? {
+    if (variant == Variant.FreeCell) {
+        (FreeCellSolver(this).solve() as? FreeCellSolver.Outcome.Win)?.moves?.takeIf { it.isNotEmpty() }?.let { return Hint.Moves(it) }
+    }
     val wandering = seen.size >= WANDER_LIMIT
     findMove()?.takeIf { usefulMove(it, seen, wandering) }?.let { return Hint.Moves(listOf(it)) }
     plan(seen, lasting = wandering)?.let { return Hint.Moves(it) }

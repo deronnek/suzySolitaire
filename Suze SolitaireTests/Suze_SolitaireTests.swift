@@ -2237,6 +2237,47 @@ extension Suze_SolitaireTests {
 
     // A FreeCell run dragged onto a column goes there at once by the rules, while each card is seen going back to its
     // column, then through the free cells to its new place, and Auto Moves waits for it
+    func testTheFreeCellSolverWinsDealtGamesWithMovesTheRulesAllow() {
+        var generator = SeededGenerator(seed: 2)
+        var won = 0
+        for _ in 0..<40 {
+            var table = Table.deal(.freeCell, using: &generator)
+            guard case .win(let moves) = FreeCellSolver(table).solve() else {
+                continue
+            }
+            won += 1
+            for move in moves {
+                XCTAssertTrue(table.canMove(move.from, move.index, to: move.to), "\(move)")
+                table = table.move(move)
+            }
+            XCTAssertTrue(table.isWon)
+        }
+        XCTAssertGreaterThanOrEqual(won, 39)
+
+        // A game that's lost: the Kings fill the free cells, and Queens and Tens top the columns, so nothing can move
+        let kings = (0..<4).map { PlayingCard.of(13, $0) }
+        let tops = (0..<4).map { PlayingCard.of(12, $0) } + (0..<4).map { PlayingCard.of(10, $0) }
+        let rest = PlayingCard.all.filter { !kings.contains($0) && !tops.contains($0) }
+        let lost = Table(blind: [], deck: [], deal: [], upper: Array(repeating: [], count: 4),
+                         lower: (0..<8).map { Array(rest[$0 * 5..<$0 * 5 + 5]) + [tops[$0]] }, starter: 1, variant: .freeCell,
+                         cells: kings.map { [$0] }, hidden: Array(repeating: 0, count: 8))
+        XCTAssertTrue(lost.isValid)
+        XCTAssertEqual(FreeCellSolver(lost).solve(limit: 2000), .lost)
+    }
+
+    func testFreeCellHintsLeadToAWin() throws {
+        var generator = SeededGenerator(seed: 3)
+        var table = Table.deal(.freeCell, using: &generator)
+        guard case .moves(let moves)? = table.hint() else {
+            return XCTFail("no hint")
+        }
+        XCTAssertEqual(table.hint(), .moves(try XCTUnwrap({ if case .win(let m) = FreeCellSolver(table).solve() { return m }; return nil }())))
+        for move in moves {
+            table = table.move(move)
+        }
+        XCTAssertTrue(table.isWon)
+    }
+
     func testAFreeCellRunIsSeenGoingThroughTheFreeCells() throws {
         switchTo(.freeCell)
         let table = freeCellWithARun()
@@ -2355,8 +2396,9 @@ extension Suze_SolitaireTests {
                           starter: 1, variant: .freeCell, cells: [cards("10C"), cards("8D"), cards("4C"), []], hidden: Array(repeating: 0, count: 8))
         XCTAssertTrue(table.isValid)
         XCTAssertNil(table.findMove())
-        guard case .moves(let moves) = table.hint() else {
-            return XCTFail("no hint")
+        // As Hint does when the solver gives up
+        guard let moves = table.plan() else {
+            return XCTFail("no plan")
         }
         XCTAssertEqual(moves.first, Move(from: .lower(5), index: 5, to: .cell(3)))
         let after = moves.reduce(table) { table, move in
@@ -2365,6 +2407,11 @@ extension Suze_SolitaireTests {
         }
         XCTAssertEqual(after.upper.joined().count, table.upper.joined().count + 1)
         XCTAssertEqual(table.playState(), .canPlay)
+        // Hint itself, in FreeCell, gives the moves that win
+        guard case .moves(let winning) = table.hint() else {
+            return XCTFail("no hint")
+        }
+        XCTAssertTrue(winning.reduce(table) { $0.move($1) }.isWon)
     }
 
     // Following hint after hint from a deal never comes back to a table without getting further first, nor wanders on

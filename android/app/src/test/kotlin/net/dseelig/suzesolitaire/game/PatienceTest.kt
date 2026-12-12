@@ -264,11 +264,53 @@ class PatienceTest {
             1, Variant.FreeCell, cells = listOf(cards("10C"), cards("8D"), cards("4C"), emptyList()), hidden = List(8) { 0 })
         assertTrue(table.isValid)
         assertNull(table.findMove())
-        val hint = table.hint() as Hint.Moves
-        assertEquals(Move(Spot.lower(5), 5, Spot.cell(3)), hint.moves.first())
-        val after = hint.moves.fold(table) { t, move -> assertTrue(t.canMove(move.from, move.index, move.to)); t.move(move.from, move.index, move.to) }
+        // As Hint does when the solver gives up
+        val plan = table.plan()!!
+        assertEquals(Move(Spot.lower(5), 5, Spot.cell(3)), plan.first())
+        val after = plan.fold(table) { t, move -> assertTrue(t.canMove(move.from, move.index, move.to)); t.move(move.from, move.index, move.to) }
         assertEquals(table.upper.sumOf { it.size } + 1, after.upper.sumOf { it.size })
         assertEquals(PlayState.CanPlay, table.playState())
+        // Hint itself, in FreeCell, gives the moves that win
+        val winning = (table.hint() as Hint.Moves).moves
+        assertTrue(winning.fold(table) { t, move -> t.move(move.from, move.index, move.to) }.isWon)
+    }
+
+    // The same as the iOS app's testTheFreeCellSolverWinsDealtGamesWithMovesTheRulesAllow
+    @Test
+    fun freeCellSolverWinsDealtGamesWithMovesTheRulesAllow() {
+        var won = 0
+        for (seed in 0 until 40) {
+            var table = Table.deal(Variant.FreeCell, Random(seed))
+            val moves = (FreeCellSolver(table).solve() as? FreeCellSolver.Outcome.Win)?.moves ?: continue
+            won += 1
+            for (move in moves) {
+                assertTrue("$move", table.canMove(move.from, move.index, move.to))
+                table = table.move(move.from, move.index, move.to)
+            }
+            assertTrue(table.isWon)
+        }
+        assertTrue("won $won", won >= 39)
+
+        // A game that's lost: the Kings fill the free cells, and Queens and Tens top the columns, so nothing can move
+        val kings = Suit.entries.map { card(13, it) }
+        val tops = Suit.entries.map { card(12, it) } + Suit.entries.map { card(10, it) }
+        val rest = Card.all - (kings + tops).toSet()
+        val lost = Table(emptyList(), emptyList(), emptyList(), List(4) { emptyList() },
+                         (0 until 8).map { rest.subList(it * 5, it * 5 + 5) + tops[it] }, 1, Variant.FreeCell,
+                         cells = kings.map { listOf(it) }, hidden = List(8) { 0 })
+        assertTrue(lost.isValid)
+        assertEquals(FreeCellSolver.Outcome.Lost, FreeCellSolver(lost).solve(limit = 2000))
+    }
+
+    @Test
+    fun freeCellHintsLeadToAWin() {
+        var table = Table.deal(Variant.FreeCell, Random(3))
+        val moves = (table.hint() as Hint.Moves).moves
+        assertEquals(FreeCellSolver.Outcome.Win(moves), FreeCellSolver(table).solve())
+        for (move in moves) {
+            table = table.move(move.from, move.index, move.to)
+        }
+        assertTrue(table.isWon)
     }
 
     @Test

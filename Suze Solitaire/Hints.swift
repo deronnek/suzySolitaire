@@ -18,13 +18,17 @@ extension Table {
     // How many tables a game goes through without getting lastingly further before Hint suggests only moves that do
     static let wanderLimit = 60
 
-    // What Hint suggests, so it always has something while anything new can be done: a move that gets somewhere (see
+    // What Hint suggests.  In FreeCell, the moves that win, if the solver finds them (see FreeCellSolver).  Otherwise,
+    // so it always has something while anything new can be done: a move that gets somewhere (see
     // findMove); failing that, a few moves that together get somewhere (see plan); then dealing, if a card the deck
     // turns up could be played; then any other move; then dealing anyway.  None of them leads back to a table in seen,
     // the ones the game has been through since it last got lastingly further (see Visited), so following hints never
     // goes round in circles.  Nor do they wander on without getting anywhere: once seen reaches wanderLimit, Hint
     // suggests only moves that get lastingly further, and if there's none, there's no hint, and no moves left.
     func hint(seen: Set<Table> = []) -> Hint? {
+        if self.variant == .freeCell, case .win(let moves) = FreeCellSolver(self).solve(), !moves.isEmpty {
+            return .moves(moves)
+        }
         let wandering = seen.count >= Table.wanderLimit
         if let move = self.findMove(), self.isUseful(move, seen: seen) {
             return .moves([move])
