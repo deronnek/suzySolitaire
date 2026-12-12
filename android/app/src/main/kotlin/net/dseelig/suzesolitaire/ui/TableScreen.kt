@@ -207,14 +207,11 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
             else if (anim.targetValue != target) {
                 // The cards going up by themselves take longer, so each can be seen going.  A card let go here slides
                 // on from where it was dropped, keeping pace with the distance it carries as that shrinks.
-                val carried = release[p.card]?.also { carried -> launch { settle(release, p.card, carried) } }
                 val path = passing?.mapNotNull { it[p.card] }
                 if (path != null && path.last() == target) {
-                    // A card of a FreeCell run goes back to its column, if it was dropped, then through the free cells and
-                    // empty columns one step at a time, waiting while the other cards go
-                    if (carried != null) {
-                        delay(SLIDE_MS.toLong())
-                    }
+                    // A card of a FreeCell run is back in its column at once, if it was dropped, then goes through the
+                    // free cells and empty columns one step at a time, waiting while the other cards go
+                    release.remove(p.card)
                     for (point in path) {
                         if (point != anim.value) {
                             anim.animateTo(point, tween(PASSAGE_STEP_MS, easing = FastOutSlowInEasing))
@@ -225,6 +222,7 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
                     }
                 }
                 else {
+                    release[p.card]?.let { carried -> launch { settle(release, p.card, carried) } }
                     anim.animateTo(target, if ((vm.finishing || vm.autoMoving) && p.spot.pile == Pile.Upper && p.card !in release) tween(FINISH_SLIDE_MS.toInt(), easing = FastOutSlowInEasing)
                                            else tween(SLIDE_MS, easing = LinearOutSlowInEasing))
                 }

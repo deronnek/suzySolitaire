@@ -615,7 +615,7 @@ class ViewController: UIViewController {
         self.gameBeforeNewGame = nil
         self.canUndo = true
         if steps.count > 1 {
-            self.layOutAndSlide(through: steps.dropLast().reduce(into: [before]) { $0.append($0.last!.move($1)) }, from: frames)
+            self.layOutAndSlide(through: steps.dropLast().reduce(into: [before]) { $0.append($0.last!.move($1)) })
         }
         else {
             self.layOutAndSlide(from: frames)
@@ -679,10 +679,10 @@ class ViewController: UIViewController {
     
     static let passageStepDuration: TimeInterval = 0.15
 
-    // Lays out the table, then slides the cards of a FreeCell run from where they were (see cardFrames) back to its
-    // column, if it was dropped elsewhere, then through tables, the ones the run passes through as it goes a card at a
-    // time (see Table.freeCellSteps), a step at a time, each card waiting while the others go
-    func layOutAndSlide(through tables: [Table], from oldFrames: [Int: CGRect]) {
+    // Lays out the table, then puts the cards of a FreeCell run back in its column at once, if it was dropped
+    // elsewhere, and slides them through tables, the ones the run passes through as it goes a card at a time (see
+    // Table.freeCellSteps), a step at a time, each card waiting while the others go
+    func layOutAndSlide(through tables: [Table]) {
         let end = self.table()
         var stops = [[Int: CGRect]]()
         for table in tables + [end] {
@@ -703,13 +703,12 @@ class ViewController: UIViewController {
             let origins = stops.compactMap { $0[card.view.tag]?.origin }
             return origins.contains { $0 != origins[0] }
         }
-        let dropped = moving.contains { card in oldFrames[card.view.tag].map { $0.origin != stops[0][card.view.tag]?.origin } ?? false }
-        let durations = (dropped ? [ViewController.slideDuration] : [0]) + Array(repeating: ViewController.passageStepDuration, count: stops.count - 1)
+        let durations = Array(repeating: ViewController.passageStepDuration, count: stops.count - 1)
         let total = durations.reduce(0, +)
         let keyTimes = durations.reduce(into: [0.0]) { $0.append($0.last! + $1) }.map { NSNumber(value: $0 / total) }
         for card in moving {
             let superview = card.view.superview!
-            let frames = [oldFrames[card.view.tag] ?? stops[0][card.view.tag]!] + stops.map { $0[card.view.tag]! }
+            let frames = stops.map { $0[card.view.tag]! }
             self.view.bringSubviewToFront(superview)
             card.view.layer.removeAnimation(forKey: "position")
             card.view.layer.removeAnimation(forKey: "bounds")

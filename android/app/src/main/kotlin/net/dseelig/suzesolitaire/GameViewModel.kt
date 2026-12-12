@@ -1,5 +1,6 @@
 package net.dseelig.suzesolitaire
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -45,7 +46,6 @@ import net.dseelig.suzesolitaire.store.UpgradeStore
 import net.dseelig.suzesolitaire.ui.CardFaces
 import net.dseelig.suzesolitaire.ui.FINISH_SLIDE_MS
 import net.dseelig.suzesolitaire.ui.PASSAGE_STEP_MS
-import net.dseelig.suzesolitaire.ui.SLIDE_MS
 import net.dseelig.suzesolitaire.ui.TableLayout
 import java.io.File
 import kotlin.random.Random
@@ -230,10 +230,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val before = game.table
         val moved = session.move(from, index, to)
         if (moved) {
+            // A FreeCell run is seen going a card at a time, unless animations are off (Remove animations, in Accessibility)
             val steps = before.freeCellSteps(Move(from, index, to))
-            if (steps.size > 1) {
+            if (steps.size > 1 && ValueAnimator.areAnimatorsEnabled()) {
                 nextPassage = Passage(steps.runningFold(before) { table, step -> table.move(step.from, step.index, step.to) }.drop(1))
-                passageEndsAt = System.currentTimeMillis() + SLIDE_MS + steps.size * PASSAGE_STEP_MS
+                passageEndsAt = System.currentTimeMillis() + steps.size * PASSAGE_STEP_MS
             }
             afterTurn()
         }

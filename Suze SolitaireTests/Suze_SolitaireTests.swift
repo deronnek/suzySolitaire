@@ -2246,6 +2246,7 @@ extension Suze_SolitaireTests {
         let from = vc.cardStacks[0]!, to = vc.cardStacks[1]!
         let run = from.cards
         let cellCenter = vc.view.convert(vc.cells[0].view.bounds, from: vc.cells[0].view)
+        let homes = run.map { vc.view.convert($0.view.center, from: $0.view.superview) }
         // Dragged there and let go
         let start = vc.view.convert(CGPoint(x: run[0].view.bounds.midX, y: 10), from: run[0].view)
         let queen = to.cards[0].view
@@ -2255,15 +2256,18 @@ extension Suze_SolitaireTests {
         vc.endTouch(at: end)
         XCTAssertEqual(vc.table(), table.move(Move(from: .lower(0), index: 0, to: .lower(1))))
         XCTAssertGreaterThan(vc.passageTimeLeft, 1)
-        for card in run {
+        for (card, home) in zip(run, homes) {
             let animation = try XCTUnwrap(card.view.layer.animation(forKey: "position") as? CAKeyframeAnimation)
-            // From where it was let go, back to its column, then each of the nine steps
-            XCTAssertEqual(animation.values?.count, 11)
+            // Back in its column at once, not from where it was let go, then each of the nine steps
+            XCTAssertEqual(animation.values?.count, 10)
+            let first = vc.view.convert(try XCTUnwrap(animation.values?.first as? NSValue).cgPointValue, from: card.view.superview)
+            XCTAssertEqual(first.x, home.x, accuracy: 1)
+            XCTAssertEqual(first.y, home.y, accuracy: 1)
             XCTAssertEqual((animation.values?.last as? NSValue)?.cgPointValue, card.view.layer.position)
         }
         // The Seven of Hearts, on top, goes first, to the first free cell
         let seven = try XCTUnwrap(run.last).view
-        let stop = try XCTUnwrap((seven.layer.animation(forKey: "position") as? CAKeyframeAnimation)?.values?[2] as? NSValue).cgPointValue
+        let stop = try XCTUnwrap((seven.layer.animation(forKey: "position") as? CAKeyframeAnimation)?.values?[1] as? NSValue).cgPointValue
         let center = vc.view.convert(stop, from: seven.superview)
         XCTAssertEqual(center.x, cellCenter.midX, accuracy: 1)
         XCTAssertEqual(center.y, cellCenter.midY, accuracy: 1)
