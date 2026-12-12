@@ -131,6 +131,43 @@ internal fun Table.patienceCanMove(from: Spot, index: Int, to: Spot): Boolean {
     return accepts(stack[index], from.pile, to)
 }
 
+// The moves of a card at a time that carry a FreeCell run where move takes it, as its free cells and empty columns let
+// it go: the cards above its first one to the free cells, that one across, and the rest after it from the cells; or,
+// for a longer run, the top of it across to an empty column that way, the rest across the same way, then the top
+// after it.  Any other move is a move of its own.
+fun Table.freeCellSteps(move: Move): List<Move> {
+    val count = cards(move.from).size - move.index
+    if (variant != Variant.FreeCell || count < 2 || !canMove(move.from, move.index, move.to)) {
+        return listOf(move)
+    }
+    val cells = cellSpots.filter { cards(it).isEmpty() }
+    val steps = mutableListOf<Move>()
+    var table = this
+    fun step(from: Spot, to: Spot) {
+        val index = table.cards(from).lastIndex
+        steps += Move(from, index, to)
+        table = table.move(from, index, to)
+    }
+    // Carries the top count cards of from to to, through the free cells and the empty columns in spare
+    fun carry(count: Int, from: Spot, to: Spot, spare: List<Spot>) {
+        if (count <= cells.size + 1) {
+            val used = cells.take(count - 1)
+            used.forEach { step(from, it) }
+            step(from, to)
+            used.reversed().forEach { step(it, to) }
+            return
+        }
+        val via = spare.first()
+        val rest = spare.drop(1)
+        val top = minOf(count - 1, (cells.size + 1) shl rest.size)
+        carry(top, from, via, rest)
+        carry(count - top, from, to, rest)
+        carry(top, via, to, rest)
+    }
+    carry(count, move.from, move.to, lowerSpots.filter { it != move.to && cards(it).isEmpty() })
+    return steps
+}
+
 // The table after a move or deal: a face-down card on top of a column turns over, and in Spider a run from King to Ace
 // of one suit goes up
 internal fun Table.settled(): Table {

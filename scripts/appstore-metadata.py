@@ -8,8 +8,8 @@
 #   Metadata/subtitle.txt, privacy_policy_url.txt and copyright.txt
 #   Metadata/age_rating.json, the answers to the age rating questions
 #   Metadata/review_notes.txt, the Notes in App Review Information
-#   Screenshots/iPhone-6.9.png, iPad-13.png and iPhone-Duo.png (from scripts/screenshots.sh), replacing the ones already
-#     there
+#   Screenshots/iPhone-6.9-*.png, iPad-13-*.png and iPhone-Duo-*.png (from scripts/screenshots.sh), in the order of
+#     their names, replacing the ones already there
 #
 # It also sets the category to Games > Card and picks the build: BUILD, or else the newest processed build of that
 # version.  It never submits anything for review.  Run it again after changing any of those files:
@@ -18,7 +18,7 @@
 #
 # Uses the App Store Connect API key in scripts/testflight.local.env (see asc.py).
 
-import hashlib, json, os, sys, time, urllib.request
+import glob, hashlib, json, os, sys, time, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from asc import call
@@ -26,8 +26,9 @@ from asc import call
 ROOT      = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "AppStore")
 BUNDLE_ID = "net.dseelig.SuzeSolitaire"
 LOCALE    = "en-US"
-# The display types App Store Connect files each screenshot under: its 6.9" iPhone and 13" iPad sizes, and iPhone Duo
-SCREENSHOTS = {"iPhone-6.9.png": "APP_IPHONE_67", "iPad-13.png": "APP_IPAD_PRO_3GEN_129", "iPhone-Duo.png": "APP_IPHONE_DUO"}
+# The display types App Store Connect files each device's screenshots under: its 6.9" iPhone and 13" iPad sizes, and
+# iPhone Duo
+SCREENSHOTS = {"iPhone-6.9": "APP_IPHONE_67", "iPad-13": "APP_IPAD_PRO_3GEN_129", "iPhone-Duo": "APP_IPHONE_DUO"}
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
 
 
@@ -132,7 +133,10 @@ def main():
         print(f"  no processed build {wanted or ''} of version {version_string} to attach (check MARKETING_VERSION)")
 
     sets = call("GET", f"/v1/appStoreVersionLocalizations/{version_localization}/appScreenshotSets")["data"]
-    for name, display_type in SCREENSHOTS.items():
+    for device, display_type in SCREENSHOTS.items():
+        paths = sorted(glob.glob(os.path.join(ROOT, "Screenshots", f"{device}-*.png")))
+        if not paths:
+            sys.exit(f"No {device} screenshots; run scripts/screenshots.sh")
         found = next((s for s in sets if s["attributes"]["screenshotDisplayType"] == display_type), None)
         if found:
             set_id = found["id"]
@@ -142,8 +146,9 @@ def main():
             set_id = call("POST", "/v1/appScreenshotSets", {"data": {"type": "appScreenshotSets",
                 "attributes": {"screenshotDisplayType": display_type},
                 "relationships": {"appStoreVersionLocalization": {"data": {"type": "appStoreVersionLocalizations", "id": version_localization}}}}})["data"]["id"]
-        upload_screenshot(set_id, os.path.join(ROOT, "Screenshots", name))
-        print(f"  {name} screenshot")
+        for path in paths:
+            upload_screenshot(set_id, path)
+        print(f"  {len(paths)} {device} screenshots")
 
     print("Done.  Review it in App Store Connect, then submit it there.")
 

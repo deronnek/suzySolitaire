@@ -39,9 +39,16 @@ extension ViewController {
             self.finishTurn()
             return
         }
-        // Nothing to touch until the cards are all up
+        // Nothing to touch until the cards are all up, which start once a run going through the free cells gets there
         self.view.isUserInteractionEnabled = false
-        self.putUpNextCard()
+        if self.passageTimeLeft > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + self.passageTimeLeft) { [weak self] in
+                self?.putUpNextCard()
+            }
+        }
+        else {
+            self.putUpNextCard()
+        }
     }
 
     func putUpNextCard() {
@@ -130,8 +137,9 @@ extension ViewController {
                 self?.autoMoveNextCard(run: run)
             }
         }
-        // A card the player is holding stays in their hand
-        if self.activeCard != nil, let touch = self.activeTouch, touch.phase != .ended && touch.phase != .cancelled {
+        // A card the player is holding stays in their hand, and a run going through the free cells goes on its way
+        let holding = self.activeCard != nil && self.activeTouch.map { $0.phase != .ended && $0.phase != .cancelled } == true
+        if holding || self.passageTimeLeft > 0 {
             next()
             return
         }

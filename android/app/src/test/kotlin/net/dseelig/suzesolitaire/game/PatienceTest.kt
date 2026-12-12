@@ -130,6 +130,54 @@ class PatienceTest {
     }
 
     @Test
+    fun freeCellCarriesARunACardAtATimeThroughTheCellsAndEmptyColumns() {
+        // The five from the Jack down: four to the cells, the Jack across, then the four back onto it, last in first out
+        val run = listOf(card(11, Suit.Hearts), card(10, Suit.Spades), card(9, Suit.Hearts), card(8, Suit.Spades), card(7, Suit.Hearts))
+        val queen = card(12, Suit.Clubs)
+        val rest = Card.all - (run + queen).toSet()
+        val lower = listOf(run, listOf(queen)) + rest.chunked(8).let { it + List(6 - it.size) { emptyList() } }
+        val open = Table(emptyList(), emptyList(), emptyList(), List(4) { emptyList() }, lower, 1, Variant.FreeCell,
+                         cells = List(4) { emptyList() }, hidden = List(8) { 0 })
+        assertTrue(open.isValid)
+        val steps = open.freeCellSteps(Move(Spot.lower(0), 0, Spot.lower(1)))
+        assertEquals((0..3).map { Move(Spot.lower(0), 4 - it, Spot.cell(it)) } + Move(Spot.lower(0), 0, Spot.lower(1)) +
+                     (3 downTo 0).map { Move(Spot.cell(it), 0, Spot.lower(1)) }, steps)
+
+        // In dealt games played a while, every run that moves together goes the same way a card at a time, each move
+        // one the rules allow, and through empty columns as well as cells
+        var throughColumns = 0
+        for (seed in 0 until 300) {
+            val random = Random(seed)
+            var table = Table.deal(Variant.FreeCell, random)
+            repeat(random.nextInt(10, 120)) {
+                val moves = table.candidateMoves()
+                if (moves.isEmpty()) {
+                    return@repeat
+                }
+                for (move in moves.filter { table.cards(it.from).size - it.index > 1 }) {
+                    var stepped = table
+                    for (step in table.freeCellSteps(move)) {
+                        assertEquals(stepped.cards(step.from).lastIndex, step.index)
+                        assertTrue("$step in $move", stepped.canMove(step.from, step.index, step.to))
+                        if (step.to.pile == Pile.Lower && step.to != move.to) {
+                            throughColumns += 1
+                        }
+                        stepped = stepped.move(step.from, step.index, step.to)
+                    }
+                    assertEquals(table.move(move.from, move.index, move.to), stepped)
+                }
+                val move = moves[random.nextInt(moves.size)]
+                table = table.move(move.from, move.index, move.to)
+            }
+        }
+        assertTrue(throughColumns > 0)
+        // Anything else is just itself
+        val klondike = Table.deal(Variant.Klondike, Random(1))
+        val move = Move(Spot.lower(0), 0, Spot.lower(1))
+        assertEquals(listOf(move), klondike.freeCellSteps(move))
+    }
+
+    @Test
     fun spiderMovesOnlyRunsOfOneSuitAndPutsUpAWholeRun() {
         // A King to Two of Spades, and an Ace of Spades to finish it
         val run = (13 downTo 2).map { card(it, Suit.Spades) }

@@ -1,0 +1,7 @@
+• FreeCell: drag a run onto another column and watch it travel there a card at a time, through the free cells and empty columns, the way the rules move it.
+• Smarter hints: Hint looks a few moves ahead, always has something to suggest while anything new can be done, and never sends you round in circles.
+• Unlimited Undo now takes you back to the start of the game even after the app has been closed.
+• How to Play shows each game's name and a little of its history, with tabs for the other games' rules.
+• A new dark-mode app icon.
+• Swipes from the screen edge for Undo and Hint start only below the cards, so dragging cards near the edge no longer triggers them.
+• Fixes a crash when dragging cards that can't move.

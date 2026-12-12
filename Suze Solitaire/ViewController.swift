@@ -158,6 +158,9 @@ class ViewController: UIViewController {
     var justWon    = false
     // Whether the cards are going up on their own to win (see finishWin)
     var finishingWin = false
+    // When the last FreeCell run going through the free cells gets where it's going, which auto moves and a won game
+    // finishing wait for
+    var passageEnds: Date?
     // Whether Auto Moves is putting cards up, and which run of them it is, so one that Undo or New Game stopped doesn't
     // carry on (see startAutoMoves)
     var autoMoving = false
@@ -242,11 +245,11 @@ class ViewController: UIViewController {
         if UserDefaults.standard.string(forKey: "ScreenshotOrientation") == "landscape" {
             self.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
         }
-        #if DEBUG
-        // -ShowHowToPlay YES opens the rules, to see them in the simulator
+        // scripts/screenshots.sh passes -ShowHowToPlay YES to open the rules
         if UserDefaults.standard.bool(forKey: "ShowHowToPlay") && self.navigationController?.topViewController == self {
             self.showHowToPlay()
         }
+        #if DEBUG
         // scripts/win-video.sh passes -FinishTurnAfter <seconds> to put up the saved game's next card untouched, which
         // the rest follow up when the win is certain
         let finishAfter = UserDefaults.standard.double(forKey: "FinishTurnAfter")
@@ -260,6 +263,17 @@ class ViewController: UIViewController {
         }
         if UserDefaults.standard.bool(forKey: "DemoEdgeSwipes") && self.doInitTable {
             self.demoEdgeSwipes()
+        }
+        let hints = UserDefaults.standard.integer(forKey: "PlayHints")
+        if hints > 0 && self.doInitTable {
+            DispatchQueue.main.async {
+                self.playHints(hints, seed: UInt64(UserDefaults.standard.integer(forKey: "HintSeed")))
+            }
+        }
+        if UserDefaults.standard.bool(forKey: "DemoFreeCellRun") && self.doInitTable {
+            DispatchQueue.main.async {
+                self.demoFreeCellRun()
+            }
         }
         #endif
         if self.doInitTable {
@@ -585,6 +599,13 @@ class ViewController: UIViewController {
     func performMove(card: Card, from source: CardStack, to destination: CardStack) {
         self.recordTurn()
         let frames = self.cardFrames()
+        // A FreeCell run goes a card at a time, through the free cells and empty columns
+        let before = self.table()
+        var steps = [Move]()
+        if self.variant == .freeCell, let from = self.spot(of: source), let to = self.spot(of: destination),
+           let index = source.cards.firstIndex(of: card) {
+            steps = before.freeCellSteps(Move(from: from, index: index, to: to))
+        }
         let countBefore = destination.cards.count
         self.moveCardBetweenStacks(cardToMove: card, sourceStack: source, destinationStack: destination)
         self.lastMove = (Array(destination.cards[countBefore...]), source, destination)
@@ -593,7 +614,12 @@ class ViewController: UIViewController {
         self.deckTaps = 0
         self.gameBeforeNewGame = nil
         self.canUndo = true
-        self.layOutAndSlide(from: frames)
+        if steps.count > 1 {
+            self.layOutAndSlide(through: steps.dropLast().reduce(into: [before]) { $0.append($0.last!.move($1)) }, from: frames)
+        }
+        else {
+            self.layOutAndSlide(from: frames)
+        }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
     
@@ -651,6 +677,62 @@ class ViewController: UIViewController {
         self.keepControlsInFront()
     }
     
+    static let passageStepDuration: TimeInterval = 0.15
+
+    // Lays out the table, then slides the cards of a FreeCell run from where they were (see cardFrames) back to its
+    // column, if it was dropped elsewhere, then through tables, the ones the run passes through as it goes a card at a
+    // time (see Table.freeCellSteps), a step at a time, each card waiting while the others go
+    func layOutAndSlide(through tables: [Table], from oldFrames: [Int: CGRect]) {
+        let end = self.table()
+        var stops = [[Int: CGRect]]()
+        for table in tables + [end] {
+            self.show(table)
+            self.redrawTable()
+            var frames = [Int: CGRect]()
+            for case let card? in self.viewTagToCard.values {
+                if let superview = card.view.superview {
+                    frames[card.view.tag] = self.view.convert(card.view.frame, from: superview)
+                }
+            }
+            stops.append(frames)
+        }
+        if UIAccessibility.isReduceMotionEnabled {
+            return
+        }
+        let moving = self.viewTagToCard.values.compactMap { $0 }.filter { card in
+            let origins = stops.compactMap { $0[card.view.tag]?.origin }
+            return origins.contains { $0 != origins[0] }
+        }
+        let dropped = moving.contains { card in oldFrames[card.view.tag].map { $0.origin != stops[0][card.view.tag]?.origin } ?? false }
+        let durations = (dropped ? [ViewController.slideDuration] : [0]) + Array(repeating: ViewController.passageStepDuration, count: stops.count - 1)
+        let total = durations.reduce(0, +)
+        let keyTimes = durations.reduce(into: [0.0]) { $0.append($0.last! + $1) }.map { NSNumber(value: $0 / total) }
+        for card in moving {
+            let superview = card.view.superview!
+            let frames = [oldFrames[card.view.tag] ?? stops[0][card.view.tag]!] + stops.map { $0[card.view.tag]! }
+            self.view.bringSubviewToFront(superview)
+            card.view.layer.removeAnimation(forKey: "position")
+            card.view.layer.removeAnimation(forKey: "bounds")
+            let animation = CAKeyframeAnimation(keyPath: "position")
+            animation.values = frames.map { frame in
+                let frame = superview.convert(frame, from: self.view)
+                return NSValue(cgPoint: CGPoint(x: frame.midX, y: frame.midY))
+            }
+            animation.keyTimes = keyTimes
+            animation.timingFunctions = durations.map { _ in CAMediaTimingFunction(name: .easeInEaseOut) }
+            animation.duration = total
+            card.view.layer.add(animation, forKey: "position")
+            self.slideTargets[card.view.tag] = card.view.frame
+        }
+        self.passageEnds = Date(timeIntervalSinceNow: total)
+        self.keepControlsInFront()
+    }
+
+    // How long until a FreeCell run going through the free cells gets where it's going
+    var passageTimeLeft: TimeInterval {
+        max(0, self.passageEnds?.timeIntervalSinceNow ?? 0)
+    }
+
     func undoDeckTap() {
         print("KDR Undoing deck tap")
         

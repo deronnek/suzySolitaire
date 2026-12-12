@@ -20,7 +20,7 @@ which the views follow, so another game needs only its rules and layout.
 
 | iPhone | iPad | iPhone Duo (folded) |
 | :---: | :---: | :---: |
-| <img src="AppStore/Screenshots/iPhone-6.9.png" alt="iPhone" width="220"> | <img src="AppStore/Screenshots/iPad-13.png" alt="iPad, in landscape" width="400"> | <img src="AppStore/Screenshots/iPhone-Duo.png" alt="iPhone Duo, folded" width="220"> |
+| <img src="AppStore/Screenshots/iPhone-6.9-1-suze.png" alt="iPhone" width="220"> | <img src="AppStore/Screenshots/iPad-13-1-suze.png" alt="iPad, in landscape" width="400"> | <img src="AppStore/Screenshots/iPhone-Duo-1-suze.png" alt="iPhone Duo, folded" width="220"> |
 
 These are the App Store screenshots, made by `scripts/screenshots.sh` from the game in progress in
 `AppStore/Screenshots/game-in-progress.json`.

@@ -55,6 +55,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.dseelig.suzesolitaire.GameViewModel
@@ -70,6 +71,8 @@ import kotlin.math.roundToInt
 const val SLIDE_MS = 200
 // How long each card takes to go up as a won game finishes itself or by Auto Moves, as on iOS
 const val FINISH_SLIDE_MS = 450L
+// How long each card of a FreeCell run takes to go from place to place as the run passes through the free cells, as on iOS
+const val PASSAGE_STEP_MS = 150
 
 // The card being dragged, and the cards on top of it, from where they were picked up
 private data class Drag(val from: Spot, val index: Int, val offset: Offset, val target: Spot?)
@@ -184,6 +187,11 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
     }
+    // Where each card is at each step of a FreeCell run going through the free cells, while the table is where it goes
+    val passage = vm.passage?.takeIf { it.tables.last() == game.table }
+    val passing = remember(passage, layout) {
+        passage?.tables?.map { table -> Placement.place(table, layout).associate { it.card to Offset(it.box.left, it.box.top) } }
+    }
     val hinted = vm.hint?.cards.orEmpty().toSet()
     val draggedCards = drag?.let { d -> game.table.cards(d.from).drop(d.index).toSet() }.orEmpty()
     val selected = vm.selection?.let { (spot, index) -> game.table.cards(spot).drop(index).toSet() }.orEmpty()
@@ -199,9 +207,27 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
             else if (anim.targetValue != target) {
                 // The cards going up by themselves take longer, so each can be seen going.  A card let go here slides
                 // on from where it was dropped, keeping pace with the distance it carries as that shrinks.
-                release[p.card]?.let { carried -> launch { settle(release, p.card, carried) } }
-                anim.animateTo(target, if ((vm.finishing || vm.autoMoving) && p.spot.pile == Pile.Upper && p.card !in release) tween(FINISH_SLIDE_MS.toInt(), easing = FastOutSlowInEasing)
-                                       else tween(SLIDE_MS, easing = LinearOutSlowInEasing))
+                val carried = release[p.card]?.also { carried -> launch { settle(release, p.card, carried) } }
+                val path = passing?.mapNotNull { it[p.card] }
+                if (path != null && path.last() == target) {
+                    // A card of a FreeCell run goes back to its column, if it was dropped, then through the free cells and
+                    // empty columns one step at a time, waiting while the other cards go
+                    if (carried != null) {
+                        delay(SLIDE_MS.toLong())
+                    }
+                    for (point in path) {
+                        if (point != anim.value) {
+                            anim.animateTo(point, tween(PASSAGE_STEP_MS, easing = FastOutSlowInEasing))
+                        }
+                        else {
+                            delay(PASSAGE_STEP_MS.toLong())
+                        }
+                    }
+                }
+                else {
+                    anim.animateTo(target, if ((vm.finishing || vm.autoMoving) && p.spot.pile == Pile.Upper && p.card !in release) tween(FINISH_SLIDE_MS.toInt(), easing = FastOutSlowInEasing)
+                                           else tween(SLIDE_MS, easing = LinearOutSlowInEasing))
+                }
             }
         }
         val dragging = p.card in draggedCards

@@ -7,7 +7,7 @@
 #   scripts/appstore-iap.py
 #
 # PRICE is the US price (default 5.00); App Store Connect sets the other territories' prices from it.  The screenshot
-# is AppStore/Screenshots/iPhone-6.9.png.  The first in-app purchase goes to App Review with the next app version, so
+# is AppStore/Screenshots/iPhone-6.9-1-suze.png.  The first in-app purchase goes to App Review with the next app version, so
 # add it to that version's In-App Purchases section in App Store Connect before submitting.
 #
 # Uses the App Store Connect API key in scripts/testflight.local.env (see asc.py).
@@ -23,7 +23,7 @@ PRODUCT_ID  = "unlimited_undo"
 NAME        = "Unlimited Undo"
 DESCRIPTION = "Undo as many moves as you like, even auto moves."
 PRICE       = os.environ.get("PRICE", "5.00")
-SCREENSHOT  = os.path.join(ROOT, "Screenshots", "iPhone-6.9.png")
+SCREENSHOT  = os.path.join(ROOT, "Screenshots", "iPhone-6.9-1-suze.png")
 
 
 def main():

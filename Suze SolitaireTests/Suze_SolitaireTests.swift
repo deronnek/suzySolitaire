@@ -2182,6 +2182,98 @@ extension Suze_SolitaireTests {
         XCTAssertTrue(vc.table().isValid)
     }
 
+    // A FreeCell table with the five from the Jack of Hearts down in the first column and the Queen of Clubs alone in the
+    // second, every other card in the third to eighth, and the free cells empty
+    private func freeCellWithARun() -> Table {
+        let run = cards("JH 10S 9H 8S 7H"), queen = cards("QC")
+        let rest = PlayingCard.all.filter { !(run + queen).contains($0) }
+        let columns = stride(from: 0, to: rest.count, by: 8).map { Array(rest[$0..<min($0 + 8, rest.count)]) }
+        return Table(blind: [], deck: [], deal: [], upper: Array(repeating: [], count: 4),
+                     lower: [run, queen] + columns + Array(repeating: [], count: 6 - columns.count), starter: 1, variant: .freeCell,
+                     cells: Array(repeating: [], count: 4), hidden: Array(repeating: 0, count: 8))
+    }
+
+    // The same as the Android app's PatienceTest
+    func testFreeCellCarriesARunACardAtATimeThroughTheCellsAndEmptyColumns() {
+        // The five from the Jack down: four to the cells, the Jack across, then the four back onto it, last in first out
+        let open = freeCellWithARun()
+        XCTAssertTrue(open.isValid)
+        XCTAssertEqual(open.freeCellSteps(Move(from: .lower(0), index: 0, to: .lower(1))),
+                       (0..<4).map { Move(from: .lower(0), index: 4 - $0, to: .cell($0)) } + [Move(from: .lower(0), index: 0, to: .lower(1))] +
+                       (0..<4).reversed().map { Move(from: .cell($0), index: 0, to: .lower(1)) })
+
+        // In dealt games played a while, every run that moves together goes the same way a card at a time, each move one
+        // the rules allow, and through empty columns as well as cells
+        var throughColumns = 0
+        var generator = SeededGenerator(seed: 1)
+        for _ in 0..<150 {
+            var table = Table.deal(.freeCell, using: &generator)
+            for _ in 0..<Int.random(in: 10..<120, using: &generator) {
+                let moves = table.candidateMoves()
+                guard !moves.isEmpty else {
+                    break
+                }
+                for move in moves where table.cards(move.from).count - move.index > 1 {
+                    var stepped = table
+                    for step in table.freeCellSteps(move) {
+                        XCTAssertEqual(step.index, stepped.cards(step.from).count - 1)
+                        XCTAssertTrue(stepped.canMove(step.from, step.index, to: step.to), "\(step) in \(move)")
+                        if step.to.pile == .lower && step.to != move.to {
+                            throughColumns += 1
+                        }
+                        stepped = stepped.move(step)
+                    }
+                    XCTAssertEqual(stepped, table.move(move))
+                }
+                table = table.move(moves[Int.random(in: 0..<moves.count, using: &generator)])
+            }
+        }
+        XCTAssertGreaterThan(throughColumns, 0)
+        // Anything else is just itself
+        let klondike = Table.deal(.klondike)
+        let move = Move(from: .lower(0), index: 0, to: .lower(1))
+        XCTAssertEqual(klondike.freeCellSteps(move), [move])
+    }
+
+    // A FreeCell run dragged onto a column goes there at once by the rules, while each card is seen going back to its
+    // column, then through the free cells to its new place, and Auto Moves waits for it
+    func testAFreeCellRunIsSeenGoingThroughTheFreeCells() throws {
+        switchTo(.freeCell)
+        let table = freeCellWithARun()
+        vc.clearTable()
+        vc.build(table)
+        vc.redrawTable()
+        let from = vc.cardStacks[0]!, to = vc.cardStacks[1]!
+        let run = from.cards
+        let cellCenter = vc.view.convert(vc.cells[0].view.bounds, from: vc.cells[0].view)
+        // Dragged there and let go
+        let start = vc.view.convert(CGPoint(x: run[0].view.bounds.midX, y: 10), from: run[0].view)
+        let queen = to.cards[0].view
+        let end = vc.view.convert(CGPoint(x: queen.bounds.midX, y: queen.bounds.height * 0.6), from: queen)
+        vc.beginTouch(at: start, on: run[0].view)
+        vc.activeCard?.setPos(point: CGPoint(x: end.x - CGFloat(vc.xCap), y: end.y - CGFloat(vc.yCap)))
+        vc.endTouch(at: end)
+        XCTAssertEqual(vc.table(), table.move(Move(from: .lower(0), index: 0, to: .lower(1))))
+        XCTAssertGreaterThan(vc.passageTimeLeft, 1)
+        for card in run {
+            let animation = try XCTUnwrap(card.view.layer.animation(forKey: "position") as? CAKeyframeAnimation)
+            // From where it was let go, back to its column, then each of the nine steps
+            XCTAssertEqual(animation.values?.count, 11)
+            XCTAssertEqual((animation.values?.last as? NSValue)?.cgPointValue, card.view.layer.position)
+        }
+        // The Seven of Hearts, on top, goes first, to the first free cell
+        let seven = try XCTUnwrap(run.last).view
+        let stop = try XCTUnwrap((seven.layer.animation(forKey: "position") as? CAKeyframeAnimation)?.values?[2] as? NSValue).cgPointValue
+        let center = vc.view.convert(stop, from: seven.superview)
+        XCTAssertEqual(center.x, cellCenter.midX, accuracy: 1)
+        XCTAssertEqual(center.y, cellCenter.midY, accuracy: 1)
+
+        // Other moves slide as before
+        let single = vc.cardStacks[2]!
+        vc.performMove(card: single.cards.last!, from: single, to: vc.cells[0])
+        XCTAssertFalse(vc.cells[0].cards.last!.view.layer.animation(forKey: "position") is CAKeyframeAnimation)
+    }
+
     func testEachGameSavesAndComesBack() throws {
         for variant in [Variant.klondike, .freeCell, .spider] {
             switchTo(variant, suits: 2)

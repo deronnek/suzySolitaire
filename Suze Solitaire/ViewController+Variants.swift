@@ -355,3 +355,81 @@ extension ViewController {
         }
     }
 }
+
+#if DEBUG
+extension ViewController {
+
+    // The App Store screenshots' games besides Suze (AppStore/Screenshots/game-*.json) were made with -PlayHints <count>
+    // and -HintSeed <seed>: deal this game from seed, follow count hints, and save it there
+    func playHints(_ count: Int, seed: UInt64) {
+        var generator = SeededGenerator(seed: seed)
+        var table = Table.deal(self.variant, suits: self.spiderSuits, draw: self.klondikeDraw, using: &generator)
+        var visited = Visited()
+        for _ in 0..<count {
+            visited.add(table)
+            switch table.hint(seen: visited.seen) {
+                case .moves(let moves):
+                    table = table.move(moves[0])
+                case .deal:
+                    table = table.dealt()
+                case nil:
+                    break
+            }
+        }
+        self.clearTable()
+        self.build(table)
+        self.redrawTable()
+        self.saveGame()
+    }
+
+    // scripts/freecell-video.sh passes -DemoFreeCellRun YES to deal a FreeCell game with a run of six from the Jack of
+    // Hearts down, two free cells and a column empty, then drag the run onto the Queen of Clubs, with a dot for the
+    // finger, to see it go through them
+    func demoFreeCellRun() {
+        let card = { (rank: Int, suit: Int) in PlayingCard.of(rank, suit) }
+        let run = [card(11, 2), card(10, 3), card(9, 2), card(8, 3), card(7, 2), card(6, 3)]
+        let queen = card(12, 0), held = [card(2, 0), card(3, 1)]
+        let rest = PlayingCard.all.filter { !(run + held).contains($0) && $0 != queen }
+        let columns = (0..<5).map { i in Array(rest[(i * rest.count / 5)..<((i + 1) * rest.count / 5)]) }
+        let table = Table(blind: [], deck: [], deal: [], upper: Array(repeating: [], count: 4), lower: [run, [queen]] + columns + [[]],
+                          starter: 1, variant: .freeCell, cells: held.map { [$0] } + [[], []], hidden: Array(repeating: 0, count: 8))
+        self.clearTable()
+        self.build(table)
+        self.redrawTable()
+
+        let finger = UIView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+        finger.layer.cornerRadius = 22
+        finger.backgroundColor = UIColor.white.withAlphaComponent(0.45)
+        finger.layer.borderColor = UIColor.white.withAlphaComponent(0.8).cgColor
+        finger.layer.borderWidth = 2
+        finger.alpha = 0
+        self.view.addSubview(finger)
+        let jack = self.cardStacks[0]!.cards[0]
+        let start = self.view.convert(CGPoint(x: jack.view.bounds.midX, y: 12), from: jack.view)
+        let queenView = self.cardStacks[1]!.cards[0].view
+        let end = self.view.convert(CGPoint(x: queenView.bounds.midX, y: queenView.bounds.height * 0.6), from: queenView)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            finger.center = start
+            finger.alpha = 1
+            self.view.bringSubviewToFront(finger)
+            self.beginTouch(at: start, on: jack.view)
+        }
+        let frames = 30
+        for i in 1...frames {
+            let t = CGFloat(i) / CGFloat(frames)
+            let eased = 1 - pow(1 - t, 2)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.3 + 0.7 * Double(t)) {
+                let point = CGPoint(x: start.x + (end.x - start.x) * eased, y: start.y + (end.y - start.y) * eased)
+                finger.center = point
+                self.view.bringSubviewToFront(finger)
+                self.activeCard?.setPos(point: CGPoint(x: point.x - CGFloat(self.xCap), y: point.y - CGFloat(self.yCap)))
+                self.updateDropHighlight()
+                if i == frames {
+                    self.endTouch(at: point)
+                    UIView.animate(withDuration: 0.3) { finger.alpha = 0 }
+                }
+            }
+        }
+    }
+}
+#endif

@@ -156,6 +156,43 @@ extension Table {
         return self.accepts(stack[index], from: from.pile, to: to)
     }
 
+    // The moves of a card at a time that carry a FreeCell run where move takes it, as its free cells and empty columns
+    // let it go: the cards above its first one to the free cells, that one across, and the rest after it from the cells;
+    // or, for a longer run, the top of it across to an empty column that way, the rest across the same way, then the top
+    // after it.  Any other move is a move of its own.
+    func freeCellSteps(_ move: Move) -> [Move] {
+        let count = self.cards(move.from).count - move.index
+        guard self.variant == .freeCell, count > 1, self.canMove(move.from, move.index, to: move.to) else {
+            return [move]
+        }
+        let cells = self.cellSpots.filter { self.cards($0).isEmpty }
+        var steps = [Move]()
+        var table = self
+        func step(_ from: Spot, _ to: Spot) {
+            let index = table.cards(from).count - 1
+            steps.append(Move(from: from, index: index, to: to))
+            table = table.move(from, index, to: to)
+        }
+        // Carries the top count cards of from to to, through the free cells and the empty columns in spare
+        func carry(_ count: Int, _ from: Spot, _ to: Spot, _ spare: [Spot]) {
+            if count <= cells.count + 1 {
+                let used = cells.prefix(count - 1)
+                used.forEach { step(from, $0) }
+                step(from, to)
+                used.reversed().forEach { step($0, to) }
+                return
+            }
+            let via = spare[0]
+            let rest = Array(spare.dropFirst())
+            let top = min(count - 1, (cells.count + 1) << rest.count)
+            carry(top, from, via, rest)
+            carry(count - top, from, to, rest)
+            carry(top, via, to, rest)
+        }
+        carry(count, move.from, move.to, self.lowerSpots.filter { $0 != move.to && self.cards($0).isEmpty })
+        return steps
+    }
+
     // The table after a move or deal: a face-down card on top of a column turns over, and in Spider a run from King to
     // Ace of one suit goes up
     func settled() -> Table {

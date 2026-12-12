@@ -36,6 +36,7 @@ import net.dseelig.suzesolitaire.game.Table
 import net.dseelig.suzesolitaire.game.Variant
 import net.dseelig.suzesolitaire.game.Visited
 import net.dseelig.suzesolitaire.game.deal
+import net.dseelig.suzesolitaire.game.freeCellSteps
 import net.dseelig.suzesolitaire.game.hint
 import net.dseelig.suzesolitaire.game.WinnableDeals
 import net.dseelig.suzesolitaire.store.PlayUpgradeStore
@@ -43,6 +44,8 @@ import net.dseelig.suzesolitaire.store.PurchaseOutcome
 import net.dseelig.suzesolitaire.store.UpgradeStore
 import net.dseelig.suzesolitaire.ui.CardFaces
 import net.dseelig.suzesolitaire.ui.FINISH_SLIDE_MS
+import net.dseelig.suzesolitaire.ui.PASSAGE_STEP_MS
+import net.dseelig.suzesolitaire.ui.SLIDE_MS
 import net.dseelig.suzesolitaire.ui.TableLayout
 import java.io.File
 import kotlin.random.Random
@@ -52,6 +55,10 @@ data class Notice(val title: String, val message: String)
 
 // A card (and the cards on top of it) Hint points at, or the deck; changes each time so the same hint can wiggle again
 data class HintTarget(val cards: List<Card>, val deck: Boolean, val serial: Int)
+
+// The tables a FreeCell run passes through as it moves a card at a time (see freeCellSteps), the last the one it
+// leaves, which the table shows its cards going through
+data class Passage(val tables: List<Table>)
 
 // The game, its settings and the Unlimited Undo purchase, kept across rotation and resizing.  Each kind of game (see
 // Variant) is kept apart, with its own record and stats, and saved after every turn, so nothing is lost if Android stops
@@ -131,6 +138,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         private set
     // Whether the player is dragging cards, which auto moves wait for
     var holding = false
+    // The last turn's run going through the free cells and empty columns, and when it gets there, which auto moves and
+    // a won game finishing wait for
+    var passage by mutableStateOf<Passage?>(null)
+        private set
+    private var nextPassage: Passage? = null
+    private var passageEndsAt = 0L
     // The card a TalkBack user has picked to move, and where it is (see TableScreen's stack actions)
     var selection by mutableStateOf<Pair<Spot, Int>?>(null)
         private set
@@ -214,11 +227,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (finishing) {
             return false
         }
+        val before = game.table
         val moved = session.move(from, index, to)
         if (moved) {
+            val steps = before.freeCellSteps(Move(from, index, to))
+            if (steps.size > 1) {
+                nextPassage = Passage(steps.runningFold(before) { table, step -> table.move(step.from, step.index, step.to) }.drop(1))
+                passageEndsAt = System.currentTimeMillis() + SLIDE_MS + steps.size * PASSAGE_STEP_MS
+            }
             afterTurn()
         }
         return moved
+    }
+
+    // Waits for a run going through the free cells to get where it's going
+    private suspend fun awaitPassage() {
+        val left = passageEndsAt - System.currentTimeMillis()
+        if (left > 0) {
+            delay(left)
+        }
     }
 
     fun canMove(from: Spot, index: Int, to: Spot) = !game.won && !finishing && game.table.canMove(from, index, to)
@@ -290,6 +317,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             delay(FINISH_INTERVAL_MS)
             while (true) {
                 // A card the player is dragging stays in their hand
+                awaitPassage()
                 while (holding) {
                     delay(FINISH_INTERVAL_MS)
                 }
@@ -321,6 +349,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun finish() {
         finishing = true
         viewModelScope.launch {
+            awaitPassage()
             delay(FINISH_INTERVAL_MS)
             while (session.finishStep()) {
                 publish()
@@ -335,6 +364,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun publish(save: Boolean = true) {
         game = session.game
+        passage = nextPassage
+        nextPassage = null
         canUndo = session.canUndo
         autoMoves = session.autoMoves
         selection = selection?.takeIf { (spot, index) -> index < game.table.cards(spot).size }
