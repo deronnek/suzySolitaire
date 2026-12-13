@@ -210,8 +210,18 @@ class CardStack: NSObject {
 
     // Only the top card of the blind and deal can be played, so the ones under it show blank faces, unless the deal is
     // spread out to see them.  While the top card is being dragged away, the card it uncovers shows its face, as it will
-    // once the move is made.
+    // once the move is made.  Under the deck's top card, only the edges of the others show, which are bare paper
+    // whatever's printed on their backs.
     func updateFaces(lifting lifted: Card? = nil) {
+        if self.stackType == .deck, let top = self.cards.last {
+            for card in self.cards {
+                let image = card === top ? card.backImage : Card.blankFaceImage
+                if card.view.image !== image {
+                    card.view.image = image
+                }
+            }
+            return
+        }
         guard self.stackType == .fub || self.stackType == .deal, let top = self.cards.last else {
             return
         }
@@ -252,7 +262,12 @@ class CardStack: NSObject {
         // The shadow along the top of a card in the middle of the fan would fall on the card above it as a dark line, so
         // those cards only shadow their sides; the cards above them already cover the top of the sides
         let middleTrim = !self.expanded && (self.stackType == .fub || self.stackType == .deal) ? CGFloat(self.cardSliceHeight) + 4 : 0
+        // The deck's layers are drawn more lightly than the cards above and below them
+        let layered = self.stackType == .deck && self.offset(0) > 0
         for (i, card) in self.cards.enumerated() {
+            let layer = layered && i > 0 && i < self.cards.count - 1
+            card.view.layer.borderWidth = layer ? Card.layerOutlineWidth : Card.outlineWidth
+            card.view.layer.borderColor = (layer ? Card.layerOutlineColor : Card.outlineColor).cgColor
             card.view.layer.shadowOpacity = shadowed(i) ? Card.shadowOpacity : 0
             card.setShadowPath(trimmingTop: i == 0 || i == self.cards.count - 1 ? 0 : middleTrim)
         }

@@ -181,6 +181,8 @@ extension ViewController: PHPickerViewControllerDelegate {
                 card.view.image = card.backImage
             }
         }
+        // Under the deck's top card, only its cards' paper edges show
+        self.deck?.updateFaces()
         self.updateMenu()
     }
 

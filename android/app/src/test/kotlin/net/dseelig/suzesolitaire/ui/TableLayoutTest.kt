@@ -1,10 +1,13 @@
 package net.dseelig.suzesolitaire.ui
 
+import net.dseelig.suzesolitaire.game.Card
 import net.dseelig.suzesolitaire.game.Spot
+import net.dseelig.suzesolitaire.game.Table
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class TableLayoutTest {
 
@@ -56,6 +59,16 @@ class TableLayoutTest {
                 assertFalse("$name: the full deck runs into $spot", t.stackBox(Spot.Deck, 34).intersects(t.outline(spot)))
             }
         }
+    }
+
+    @Test
+    fun onlyTheDecksTopCardShowsItsBack() {
+        val table = Table.deal(Card.all.shuffled(Random(3)))
+        val deck = Placement.place(table, windows[0].second).filter { it.spot == Spot.Deck }
+        assertEquals(34, deck.size)
+        // The rest show their paper edges, the ones between the top and bottom cards outlined faintly
+        assertEquals(listOf(true), deck.filter { !it.covered }.map { it.index == deck.lastIndex && !it.layer })
+        assertEquals((1 until deck.lastIndex).toList(), deck.filter { it.layer }.map { it.index })
     }
 
     @Test

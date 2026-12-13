@@ -256,7 +256,9 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
             .then(if (p.shadowed || dragging) Modifier.dropShadow(corner, Shadow(radius = 3.dp, color = Color.Black.copy(alpha = 0.35f))) else Modifier)
             .clip(corner)
             .background(cardFaces.paper)
-            .border(0.5.dp, Color.Black.copy(alpha = 0.8f), corner)
+            // A deck's layers are outlined as thinly as the screen can show, and fainter
+            .then(if (p.layer) Modifier.border(with(density) { 1.toDp() }, Color.Black.copy(alpha = 0.3f), corner)
+                  else Modifier.border(0.5.dp, Color.Black.copy(alpha = 0.8f), corner))
             .then(if (p.card in selected) Modifier.border(3.dp, colors.dropHighlight, corner) else Modifier)
             .clearAndSetSemantics {}) {
             if (image != null) {

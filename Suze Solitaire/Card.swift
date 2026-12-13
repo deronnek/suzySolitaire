@@ -125,6 +125,11 @@ class Card: NSObject {
     static let shadowOpacity: Float = 0.35
     
     static let outlineColor = UIColor.black.withAlphaComponent(0.8)
+    static let outlineWidth: CGFloat = 0.5
+    // The outline of a card in the middle of the deck, whose edge shows as a layer between the top and bottom cards':
+    // fainter, and as thin as the screen can show
+    static let layerOutlineColor = UIColor.black.withAlphaComponent(0.3)
+    static var layerOutlineWidth: CGFloat { 1 / UIScreen.main.scale }
 
     // A plain face, shown on covered cards in the blind and deal so their fanned edges don't give away rank or suit, one
     // for each set of faces' corners
@@ -248,7 +253,7 @@ class Card: NSObject {
         self.view.isUserInteractionEnabled = true
         
         // The outline and shadow are drawn here rather than in the images so they stay crisp at any card size
-        self.view.layer.borderWidth   = 0.5
+        self.view.layer.borderWidth   = Card.outlineWidth
         self.view.layer.borderColor   = Card.outlineColor.cgColor
         self.view.layer.shadowColor   = UIColor.black.cgColor
         self.view.layer.shadowOpacity = Card.shadowOpacity

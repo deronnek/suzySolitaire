@@ -163,6 +163,14 @@ final class Suze_SolitaireTests: XCTestCase {
             XCTAssertEqual(deck.view.bounds.height, deck.cards[0].view.frame.maxY)
             XCTAssertGreaterThanOrEqual(deck.view.bounds.width, deck.cards[0].view.frame.maxX)
             depths.append(deck.cards[0].view.frame.minY)
+            // Only the top card's back shows; under it are the cards' bare paper edges, the ones between the top and
+            // bottom cards outlined faintly
+            XCTAssertTrue(deck.cards.last!.view.image === Card.backImage)
+            XCTAssertTrue(deck.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+            if deck.cards.count > 2 {
+                XCTAssertEqual(deck.cards[1].view.layer.borderWidth, 1 / UIScreen.main.scale)
+                XCTAssertEqual(deck.cards[0].view.layer.borderWidth, Card.outlineWidth)
+            }
             vc.deal!.addCard(toadd: deck.getTopCard()!)
         }
         XCTAssertEqual(depths.last, 0, "A single card has no layers under it")
@@ -611,7 +619,9 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.setCardBack(back)
         let shown = Card.backImage
         XCTAssertFalse(shown === standard)
-        XCTAssertTrue(vc.deck!.cards.allSatisfy { $0.view.image === shown })
+        // On the deck's top card; the rest show only their paper edges
+        XCTAssertTrue(vc.deck!.cards.last!.view.image === shown)
+        XCTAssertTrue(vc.deck!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
         XCTAssertTrue(FileManager.default.fileExists(atPath: Card.customBackImageURL.path))
         // Face-up cards keep their faces
         XCTAssertFalse(vc.fub!.cards.contains { $0.view.image === shown })

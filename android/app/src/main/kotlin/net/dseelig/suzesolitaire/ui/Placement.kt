@@ -18,10 +18,13 @@ data class Placed(
     // Drawing order: later stacks and higher cards on top
     val z: Float,
     val faceUp: Boolean,
-    // A card under the top of the blind or deal shows a blank face, so its fanned edge doesn't give away what it is
+    // A card under the top of the blind or deal shows a blank face, so its fanned edge doesn't give away what it is, and
+    // one under the top of the deck shows only its paper edge, whatever's printed on its back
     val covered: Boolean,
     // Overlapping shadows add up, so stacks whose cards sit close together only shadow the cards that outline them
     val shadowed: Boolean,
+    // A card between the deck's top and bottom ones, whose edge shows as a layer of the deck, outlined faintly
+    val layer: Boolean = false,
 )
 
 object Placement {
@@ -49,8 +52,9 @@ object Placement {
                     box = layout.cardBox(spot, i, cards.size, hidden),
                     z = spotNumber * 100f + i,
                     faceUp = table.isFaceUp(spot, i),
-                    covered = (spot.pile == Pile.Blind || spot.pile == Pile.Deal) && !top && !uncovered,
+                    covered = (spot.pile == Pile.Blind || spot.pile == Pile.Deal || spot.pile == Pile.Deck) && !top && !uncovered,
                     shadowed = !closeTogether || top || i == 0 || i == hidden,
+                    layer = spot.pile == Pile.Deck && i > 0 && !top,
                 )
             }
         }
