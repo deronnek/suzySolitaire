@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +44,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -91,15 +95,20 @@ fun TableScreen(vm: GameViewModel, onHowToPlay: () -> Unit, onStats: () -> Unit,
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val safe = WindowInsets.safeDrawing
+    // The press that put the spread-out deal back, which the table then ignores
+    val closingPress = remember { mutableStateOf<PointerId?>(null) }
     BoxWithConstraints(Modifier
         .fillMaxSize()
         .background(colors.felt)
-        // Sees every touch before the cards and controls do, without taking it from them
+        // Sees every touch before the cards and controls do, without taking it from them, and puts a spread-out deal back
         .pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
-                    awaitPointerEvent(PointerEventPass.Initial)
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
                     vm.touched()
+                    if (event.type == PointerEventType.Press && vm.closeDeal()) {
+                        closingPress.value = event.changes.firstOrNull { it.pressed }?.id
+                    }
                 }
             }
         }) {
@@ -109,14 +118,14 @@ fun TableScreen(vm: GameViewModel, onHowToPlay: () -> Unit, onStats: () -> Unit,
         }
         val variant = vm.game.table.variant
         val layout = remember(maxWidth, maxHeight, insets, variant) { TableLayout(maxWidth.value, maxHeight.value, insets, variant) }
-        Table(vm, layout)
+        Table(vm, layout, closingPress)
         Controls(vm, layout, onHowToPlay, onStats, onChooseCardBack)
         StackSemantics(vm, layout)
     }
 }
 
 @Composable
-private fun Table(vm: GameViewModel, layout: TableLayout) {
+private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableState<PointerId?>) {
     val colors = LocalTableColors.current
     val density = LocalDensity.current
     val view = LocalView.current
@@ -135,7 +144,7 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
         }
     }
 
-    val placed = if (game.won) Placement.victory(game.table, layout) else Placement.place(game.table, layout, drag?.let { it.from to it.index })
+    val placed = if (game.won) Placement.victory(game.table, layout) else Placement.place(game.table, layout, drag?.let { it.from to it.index }, spread = vm.dealSpread)
     // The corners of the faces showing, which the backs, outlines and shadows follow
     val cornerFraction = cardFaces.cornerFraction
     val corner = RoundedCornerShape((layout.cardWidth * cornerFraction).dp)
@@ -277,12 +286,19 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
     val currentLayout by rememberUpdatedState(layout)
     val doubleTapMs = LocalViewConfiguration.current.doubleTapTimeoutMillis
     var lastTap by remember { mutableStateOf<Pair<Card, Long>?>(null) }
+    // Counts presses, so a tap on the deal only spreads it out if no other touch follows within a double tap's time
+    var presses by remember { mutableIntStateOf(0) }
     Box(Modifier
         .fillMaxSize()
         .zIndex(-1f)
         .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                presses += 1
+                if (down.id == closingPress.value) {
+                    closingPress.value = null
+                    return@awaitEachGesture
+                }
                 if (vm.game.won || vm.finishing) {
                     return@awaitEachGesture
                 }
@@ -347,7 +363,17 @@ private fun Table(vm: GameViewModel, layout: TableLayout) {
                 if (cancelled) {
                     return@awaitEachGesture
                 }
-                // A tap
+                // A tap.  One on Suze's deal spreads it out, once it's clear it isn't the first of a double tap putting its
+                // top card up.
+                if (hit?.spot == Spot.Deal && table.variant == Variant.Suze && table.deal.size > 1) {
+                    val press = presses
+                    scope.launch {
+                        delay(doubleTapMs)
+                        if (presses == press) {
+                            vm.spreadDeal()
+                        }
+                    }
+                }
                 when {
                     hit == null || hit.spot.pile == Pile.Deck -> {
                         lastTap = null

@@ -126,6 +126,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var hint by mutableStateOf<HintTarget?>(null)
         private set
+    // Whether Suze's deal is spread out to see every card in it, as a tap on it does, until the next touch (see
+    // spreadDeal and closeDeal)
+    var dealSpread by mutableStateOf(false)
+        private set
     // The table the last hint's move leaves, and the moves Hint planned after it
     private var planned: Pair<Table, Hint.Moves>? = null
     // The tables the game has been through since it last got further, which hints don't lead back to
@@ -379,6 +383,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         selection = selection?.takeIf { (spot, index) -> index < game.table.cards(spot).size }
         visited.add(game.table)
         cantWin = null
+        dealSpread = false
         updateNoMoves()
         if (save) {
             save()
@@ -434,6 +439,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // Any touch, even picking up a card and letting go without moving it, puts the no-moves banner off again
     fun touched() {
         lastTouchAt = System.currentTimeMillis()
+    }
+
+    // Spreads out Suze's deal, if there's more than its top card to see
+    fun spreadDeal() {
+        if (game.table.variant == Variant.Suze && game.table.deal.size > 1) {
+            dealSpread = true
+        }
+    }
+
+    // Puts the spread-out deal back; returns whether it was spread out, in which case the touch that does it does
+    // nothing else
+    fun closeDeal(): Boolean {
+        val was = dealSpread
+        dealSpread = false
+        return was
     }
 
     // The banner waits until the screen has gone untouched, and cards undealt, for a few seconds, so it doesn't interrupt

@@ -49,6 +49,12 @@ class CardStack: NSObject {
     // on each other rather than fanning (the other games' upper stacks and deal)
     var hidden = 0
     var squared = false
+    // Whether the deal is spread out so every card in it shows (see spreadOut), until the next touch
+    var expanded = false {
+        didSet {
+            self.updateFaces()
+        }
+    }
     // How much closer face-down cards sit than face-up ones
     static let hiddenSliceFraction = 0.4
     var cardSliceHeight = 30
@@ -144,14 +150,18 @@ class CardStack: NSObject {
         if self.stackType == .suitstack || self.stackType == .cardstack {
             self.baseSliceHeight = compact ? Int(Double(cardHeight)/2.5) : 30
         }
+        // The deck's layers (see offset)
+        if self.stackType == .deck {
+            self.baseSliceHeight = max(2, cardHeight / 40)
+        }
         self.cardSliceHeight = self.baseSliceHeight
         if let maxHeight = maxHeight, self.cards.count > 1, !self.squared, self.stackType == .cardstack || self.stackType == .fub || self.stackType == .deal {
             // Each face-down card takes a fraction of a face-up one's room
             let steps = Double(self.cards.count - 1 - self.hidden) + Double(self.hidden) * CardStack.hiddenSliceFraction
             self.cardSliceHeight = max(2, min(self.baseSliceHeight, Int(Double(maxHeight - cardHeight) / steps)))
         }
-        // An empty stack still gets a full card-sized outline
-        rect.size.height = CGFloat(cardHeight + self.offset(max(self.cards.count - 1, 0)))
+        // An empty stack still gets a full card-sized outline.  The deck's bottom card is the one furthest down.
+        rect.size.height = CGFloat(cardHeight + self.offset(self.stackType == .deck ? 0 : max(self.cards.count - 1, 0)))
         self.view.frame = rect
         
         for i in 0..<self.cards.count {
@@ -161,8 +171,8 @@ class CardStack: NSObject {
         self.updateShadows()
     }
 
-    // How far down the stack card i sits: fanned, face-down cards closer, or in an upper stack with the card under the top
-    // one peeking out, unless the stack is squared
+    // How far down the stack card i sits: fanned, face-down cards closer, in an upper stack with the card under the top
+    // one peeking out, or in the deck a layer of the cards under the top one, unless the stack is squared
     func offset(_ i: Int) -> Int {
         if self.squared {
             return 0
@@ -173,13 +183,23 @@ class CardStack: NSObject {
                 return min(i, self.hidden) * down + max(0, i - self.hidden) * self.cardSliceHeight
             case .suitstack:
                 return i > 0 ? self.cardSliceHeight : 0
-            case .deck, .cell:
+            case .deck:
+                // The deck looks as thick as it is: the cards under the top one show at its foot in up to four layers, one
+                // for every eight cards or so
+                let count = self.cards.count
+                guard count > 1 else {
+                    return 0
+                }
+                let layers = min(4, (count + 7) / 8)
+                return (count - 1 - i) * layers / (count - 1) * self.cardSliceHeight
+            case .cell:
                 return 0
         }
     }
 
-    // Only the top card of the blind and deal can be played, so the ones under it show blank faces.  While the top
-    // card is being dragged away, the card it uncovers shows its face, as it will once the move is made.
+    // Only the top card of the blind and deal can be played, so the ones under it show blank faces, unless the deal is
+    // spread out to see them.  While the top card is being dragged away, the card it uncovers shows its face, as it will
+    // once the move is made.
     func updateFaces(lifting lifted: Card? = nil) {
         guard self.stackType == .fub || self.stackType == .deal, let top = self.cards.last else {
             return
@@ -187,7 +207,7 @@ class CardStack: NSObject {
         let uncovered = lifted === top && self.cards.count > 1 ? self.cards[self.cards.count - 2] : nil
         for card in self.cards {
             // Called on every move of a drag, so leave images that are already right alone
-            let image = card === top || card === uncovered ? card.faceImage : Card.blankFaceImage
+            let image = self.expanded || card === top || card === uncovered ? card.faceImage : Card.blankFaceImage
             if card.view.image !== image {
                 card.view.image = image
             }
@@ -205,10 +225,11 @@ class CardStack: NSObject {
     // outline the whole stack
     func updateShadows() {
         let shadowed: (Int) -> Bool
-        switch self.squared ? .deck : self.stackType {
+        switch self.squared ? .deck : self.expanded ? .cardstack : self.stackType {
             case .deck, .cell:
-                // The cards sit exactly on top of each other
-                shadowed = { $0 == self.cards.count - 1 }
+                // The cards sit exactly on top of each other, but for the deck's layers, which the bottom card's shadow
+                // goes around
+                shadowed = { $0 == self.cards.count - 1 || $0 == 0 && self.offset(0) > 0 }
             case .fub, .deal:
                 // A card's shadow reaches down a card's height, so every few cards are enough to cover the edges
                 let cardHeight = self.cards.first.map { Int($0.view.bounds.height) } ?? 0
@@ -219,13 +240,35 @@ class CardStack: NSObject {
         }
         // The shadow along the top of a card in the middle of the fan would fall on the card above it as a dark line, so
         // those cards only shadow their sides; the cards above them already cover the top of the sides
-        let middleTrim = self.stackType == .fub || self.stackType == .deal ? CGFloat(self.cardSliceHeight) + 4 : 0
+        let middleTrim = !self.expanded && (self.stackType == .fub || self.stackType == .deal) ? CGFloat(self.cardSliceHeight) + 4 : 0
         for (i, card) in self.cards.enumerated() {
             card.view.layer.shadowOpacity = shadowed(i) ? Card.shadowOpacity : 0
             card.setShadowPath(trimmingTop: i == 0 || i == self.cards.count - 1 ? 0 : middleTrim)
         }
     }
     
+    // Spreads the deal's cards out from its spot so each one's corner shows: down to the foot of area (in the stack's
+    // superview's coordinates), in as few columns going right as it takes, closer together if they don't all fit side by
+    // side
+    func spreadOut(within area: CGRect, width: Int, cardHeight: Int) {
+        let count = self.cards.count
+        guard count > 1 else {
+            return
+        }
+        let height = CGFloat(cardHeight)
+        let origin = self.view.frame.origin
+        let room   = max(0, area.maxY - origin.y - height)
+        let fitDown   = max(1, Int(room / (height * 0.3)) + 1)
+        let columns   = (count + fitDown - 1) / fitDown
+        let step      = columns > 1 ? min(CGFloat(width) * 1.1, (area.maxX - origin.x - CGFloat(width)) / CGFloat(columns - 1)) : 0
+        let perColumn = (count + columns - 1) / columns
+        let spacing   = perColumn > 1 ? min(height * 0.34, room / CGFloat(perColumn - 1)) : 0
+        for (i, card) in self.cards.enumerated() {
+            card.resize(point: CGPoint(x: CGFloat(i / perColumn) * step, y: CGFloat(i % perColumn) * spacing), width: width, height: cardHeight)
+        }
+        self.updateShadows()
+    }
+
     func setPos(point: CGPoint) {
         self.view.frame.origin = point
     }

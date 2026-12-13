@@ -147,6 +147,11 @@ class ViewController: UIViewController {
     var dragStart: CGPoint? = nil
     // Where a touch that started on the empty table went down, so lifting it nearby deals
     var tableTapStart: CGPoint? = nil
+    // Spreading out Suze's deal to see every card in it: the tap that does it, the touch that put it back (which does
+    // nothing else), and when (see handleDealTap)
+    var dealTap: UITapGestureRecognizer? = nil
+    weak var dealClosingTouch: UITouch? = nil
+    var dealClosedAt: Date? = nil
     
     // The card a VoiceOver user has selected to move, and the stack it's in (see ViewController+Accessibility.swift)
     var accessibilitySelection: (card: Card, stack: CardStack)? = nil
@@ -217,7 +222,17 @@ class ViewController: UIViewController {
         // Quick taps on the deck or the table each deal, rather than the second being taken as a double tap
         tapGesture.delegate = self
         self.view.addGestureRecognizer(tapGesture)
-        self.view.addGestureRecognizer(TouchWatcher { [weak self] in
+        // A tap on Suze's deal, once it's clear it isn't a double tap putting its top card up, spreads it out
+        let dealTap = UITapGestureRecognizer(target: self, action: #selector(self.handleDealTap))
+        dealTap.require(toFail: tapGesture)
+        dealTap.cancelsTouchesInView = false
+        dealTap.delaysTouchesEnded   = false
+        dealTap.delegate = self
+        self.view.addGestureRecognizer(dealTap)
+        self.dealTap = dealTap
+        self.view.addGestureRecognizer(TouchWatcher(began: { [weak self] touch in
+            self?.closeDeal(for: touch)
+        }) { [weak self] in
             self?.lastTouchDate = Date()
         })
         self.setUpAppearance()
@@ -268,6 +283,12 @@ class ViewController: UIViewController {
         if hints > 0 && self.doInitTable {
             DispatchQueue.main.async {
                 self.playHints(hints, seed: UInt64(UserDefaults.standard.integer(forKey: "HintSeed")))
+            }
+        }
+        // -SpreadDeal YES shows Suze's deal spread out, as a tap on it does
+        if UserDefaults.standard.bool(forKey: "SpreadDeal") && self.doInitTable {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                self.spreadDeal()
             }
         }
         if UserDefaults.standard.bool(forKey: "DemoCantWin") && self.doInitTable {
@@ -460,6 +481,47 @@ class ViewController: UIViewController {
         }
     }
     
+    // Spreads out Suze's deal, so every card in it shows, until the next touch
+    @objc func handleDealTap(sender: UITapGestureRecognizer) {
+        // Not for the tap that just put it back
+        guard sender.state == .recognized, self.dealClosedAt.map({ Date().timeIntervalSince($0) > 0.6 }) ?? true else {
+            return
+        }
+        self.spreadDeal()
+    }
+
+    func spreadDeal() {
+        guard let deal = self.deal, !deal.expanded, deal.cards.count > 1 else {
+            return
+        }
+        let frames = self.cardFrames()
+        deal.expanded = true
+        self.layOutAndSlide(from: frames)
+        // Over the stacks it spreads across
+        self.view.bringSubviewToFront(deal.view)
+        self.keepControlsInFront()
+    }
+
+    // Whether a touch on view is on Suze's deal, with cards in it to spread out
+    func isOnDeal(_ view: UIView?) -> Bool {
+        guard self.variant == .suze, let deal = self.deal, deal.cards.count > 1, let view else {
+            return false
+        }
+        return view === deal.view || view.superview === deal.view
+    }
+
+    // Puts the spread-out deal back as any touch goes down, anywhere; on the table, that's all the touch does
+    func closeDeal(for touch: UITouch) {
+        guard let deal = self.deal, deal.expanded else {
+            return
+        }
+        self.dealClosingTouch = touch
+        self.dealClosedAt = Date()
+        let frames = self.cardFrames()
+        deal.expanded = false
+        self.layOutAndSlide(from: frames)
+    }
+
     // Whether a double tap starting on view could put up a card: it has to be a card that isn't in the deck
     func doubleTapCouldPutUp(_ view: UIView?) -> Bool {
         guard let view = view as? UIImageView, let stack = self.viewTagToStack[view.tag] ?? nil else {
@@ -997,6 +1059,8 @@ class ViewController: UIViewController {
         var fubPoint, deckPoint, dealPoint: CGPoint
         var stackXs = [CGFloat]()
         var toprowSpacer, secondSpacer: CGFloat
+        // How far right the deal may spread out (see CardStack.spreadOut)
+        var spreadRight: CGFloat
         
         if landscape {
             // Two long rows between New Game and Undo, starting level with them: the blind, deck and deal side by side,
@@ -1024,6 +1088,7 @@ class ViewController: UIViewController {
             fubPoint  = CGPoint(x: rowLeft, y: toprowSpacer)
             deckPoint = CGPoint(x: rowLeft + cardWidth + gap, y: toprowSpacer)
             dealPoint = CGPoint(x: rowLeft + 2*(cardWidth + gap), y: toprowSpacer)
+            spreadRight = right
             let stacksLeft = rowLeft + 3*cardWidth + 2*gap + cardWidth*stacksGap
             stackXs = (0..<4).map { stacksLeft + CGFloat($0)*(cardWidth + gap) }
         }
@@ -1044,6 +1109,7 @@ class ViewController: UIViewController {
             fubPoint  = CGPoint(x: left, y: toprowSpacer)
             deckPoint = CGPoint(x: left, y: secondSpacer)
             dealPoint = CGPoint(x: left + cardWidth*1.4, y: secondSpacer)
+            spreadRight = right
             stackXs   = (0..<4).map { right - 4*cardWidth - 3*spacer + CGFloat($0)*(cardWidth + spacer) }
         }
         
@@ -1057,6 +1123,9 @@ class ViewController: UIViewController {
         place(self.fub, fubPoint)
         place(self.deck, deckPoint)
         place(self.deal, dealPoint)
+        if self.deal!.expanded {
+            self.deal!.spreadOut(within: CGRect(x: 0, y: 0, width: spreadRight, height: tableBottom), width: cardWidthInt, cardHeight: cardHeightInt)
+        }
         for i in 0..<4 {
             place(self.suitStacks[i], CGPoint(x: stackXs[i], y: toprowSpacer))
             place(self.cardStacks[i], CGPoint(x: stackXs[i], y: secondSpacer))
@@ -1078,6 +1147,10 @@ class ViewController: UIViewController {
     
     // MARK: Touches Implementations
     override dynamic func touchesBegan(_ touches:Set<UITouch>, with event: UIEvent?) {
+        // The touch that put the spread-out deal back
+        if let closing = self.dealClosingTouch, touches.contains(closing) {
+            return
+        }
         // Ignore a second finger while one is moving a card, unless that finger's touch went away without telling us
         if let active = self.activeTouch, active.phase != .ended && active.phase != .cancelled {
             return
@@ -1452,6 +1525,9 @@ extension ViewController: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         if gestureRecognizer is UIScreenEdgePanGestureRecognizer {
             return true
+        }
+        if gestureRecognizer === self.dealTap {
+            return self.isOnDeal(touch.view)
         }
         return self.doubleTapCouldPutUp(touch.view)
     }

@@ -120,6 +120,55 @@ final class Suze_SolitaireTests: XCTestCase {
         }
     }
 
+    func testTappingTheDealSpreadsItOutUntilTheNextTouch() {
+        for _ in 0..<12 {
+            vc.deal!.addCard(toadd: vc.deck!.getTopCard()!)
+        }
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.redrawTable()
+        let deal = vc.deal!
+        let frames = { deal.cards.map { self.vc.view.convert($0.view.frame, from: deal.view) } }
+        let closed = frames()
+
+        vc.spreadDeal()
+        XCTAssertTrue(deal.expanded)
+        XCTAssertTrue(deal.cards.allSatisfy { $0.view.image === $0.faceImage })
+        // Each card's corner shows below the one before it, and they all stay on the table
+        let spread = frames()
+        let height = spread[0].height
+        for (under, over) in zip(spread, spread.dropFirst()) where under.minX == over.minX {
+            XCTAssertGreaterThanOrEqual(over.minY - under.minY, height * 0.25)
+        }
+        XCTAssertTrue(spread.allSatisfy { vc.view.bounds.contains($0) && $0.maxY < vc.menuButton.frame.minY })
+
+        // The next touch, even on the empty table, only puts it back
+        let touch = UITouch()
+        vc.closeDeal(for: touch)
+        vc.touchesBegan([touch], with: nil)
+        vc.touchesEnded([touch], with: nil)
+        XCTAssertFalse(deal.expanded)
+        XCTAssertEqual(deal.cards.count, 12)
+        XCTAssertEqual(frames(), closed)
+        XCTAssertTrue(deal.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+    }
+
+    func testTheDeckLooksAsThickAsItIs() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let deck = vc.deck!
+        var depths = [CGFloat]()
+        while !deck.cards.isEmpty {
+            vc.redrawTable()
+            // The top card sits at the top, the bottom one furthest down, and the stack takes them all in
+            XCTAssertEqual(deck.cards.last!.view.frame.minY, 0)
+            XCTAssertEqual(deck.view.bounds.height, deck.cards[0].view.frame.maxY)
+            depths.append(deck.cards[0].view.frame.minY)
+            vc.deal!.addCard(toadd: deck.getTopCard()!)
+        }
+        XCTAssertEqual(depths.last, 0, "A single card has no layers under it")
+        XCTAssertGreaterThan(depths.first!, depths[depths.count - 9], "34 cards look thicker than 8")
+        XCTAssertEqual(depths, depths.sorted(by: >))
+    }
+
     func testEmptyStacksKeepCardSizedOutlines() {
         // Empty a lower stack and the deal, then lay out the table as happens after every move
         let stack = vc.cardStacks[0]!
@@ -479,7 +528,8 @@ final class Suze_SolitaireTests: XCTestCase {
         }
         // The blind's 13 cards fan less than a card's height, so its bottom and top cards outline it
         XCTAssertEqual(shadowed(vc.fub), [0, 12])
-        XCTAssertEqual(shadowed(vc.deck), [vc.deck!.cards.count - 1])
+        // The deck's top card, and its bottom one around the layers under it
+        XCTAssertEqual(shadowed(vc.deck), [0, vc.deck!.cards.count - 1])
         // Lower stacks fan wide enough that every card keeps its shadow
         for stack in vc.cardStacks {
             XCTAssertEqual(shadowed(stack), Array(stack!.cards.indices))

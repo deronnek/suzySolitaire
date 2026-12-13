@@ -207,18 +207,46 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
     fun cardBox(spot: Spot, index: Int, count: Int, hidden: Int = 0): Box {
         val (x, y) = origin(spot)
         val offset = when (spot.pile) {
-            Pile.Deck, Pile.Cell -> 0f
+            Pile.Deck -> deckLayer(index, count) * max(2f, cardHeight / 40f)
+            Pile.Cell -> 0f
             Pile.Upper -> if (index > 0) slice(spot, count) else 0f
             else -> slice(spot, count, hidden).let { up -> min(index, hidden) * up * HIDDEN_SLICE + max(0, index - hidden) * up }
         }
         return Box(x, y + offset, cardWidth, cardHeight)
     }
 
-    // The whole area a stack covers, for finding where a card is dropped
+    // The deck looks as thick as it is: the cards under the top one show at its foot in up to four layers, one for every
+    // eight cards or so.  Which layer card index of count is in, 0 for the top card's, as the iOS app's deck has them.
+    private fun deckLayer(index: Int, count: Int): Int {
+        if (count < 2) {
+            return 0
+        }
+        val layers = min(4, (count + 7) / 8)
+        return (count - 1 - index) * layers / (count - 1)
+    }
+
+    // The whole area a stack covers, for finding where a card is dropped.  The deck's bottom card is the one furthest
+    // down.
     fun stackBox(spot: Spot, count: Int, hidden: Int = 0): Box {
         val first = cardBox(spot, 0, count, hidden)
         val last = cardBox(spot, max(0, count - 1), count, hidden)
-        return Box(first.left, first.top, cardWidth, last.bottom - first.top)
+        val top = min(first.top, last.top)
+        return Box(first.left, top, cardWidth, max(first.bottom, last.bottom) - top)
+    }
+
+    // Where card index of count goes when Suze's deal is spread out to see every card in it: down from the deal's spot
+    // to the foot of the table, each card's corner showing, in as few columns going right as it takes, closer together
+    // if they don't all fit side by side, as the iOS app spreads it
+    fun spreadBox(index: Int, count: Int): Box {
+        val (x, y) = origin(Spot.Deal)
+        val room = max(0f, tableBottom - y - cardHeight)
+        val right = if (landscape) undo.left - 16f else undo.right
+        val fitDown = max(1, (room / (cardHeight * 0.3f)).toInt() + 1)
+        val columns = (count + fitDown - 1) / fitDown
+        val step = if (columns > 1) min(cardWidth * 1.1f, (right - x - cardWidth) / (columns - 1)) else 0f
+        val perColumn = (count + columns - 1) / columns
+        val spacing = if (perColumn > 1) min(cardHeight * 0.34f, room / (perColumn - 1)) else 0f
+        return Box(x + (index / perColumn) * step, y + (index % perColumn) * spacing, cardWidth, cardHeight)
     }
 
     // How wide the banner may be

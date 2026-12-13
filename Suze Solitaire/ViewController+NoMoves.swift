@@ -177,8 +177,11 @@ extension ViewController {
 // ever recognizing a gesture, so the touches still reach the cards and controls as before
 class TouchWatcher: UIGestureRecognizer {
     private let touched: () -> Void
+    // Each touch as it goes down, before the cards or controls get it
+    private let began: (UITouch) -> Void
 
-    init(touched: @escaping () -> Void) {
+    init(began: @escaping (UITouch) -> Void = { _ in }, touched: @escaping () -> Void) {
+        self.began   = began
         self.touched = touched
         super.init(target: nil, action: nil)
         self.cancelsTouchesInView = false
@@ -186,6 +189,7 @@ class TouchWatcher: UIGestureRecognizer {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        touches.forEach(self.began)
         self.touched()
     }
 

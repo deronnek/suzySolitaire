@@ -27,15 +27,21 @@ data class Placed(
 object Placement {
 
     // Every card's place on the table.  lifted is the card being dragged off the blind or deal, which shows the card under
-    // it, as it will be once the move is made.
-    fun place(table: Table, layout: TableLayout, lifted: Pair<Spot, Int>? = null): List<Placed> =
+    // it, as it will be once the move is made.  With spread, the deal is spread out over the table, every card showing.
+    fun place(table: Table, layout: TableLayout, lifted: Pair<Spot, Int>? = null, spread: Boolean = false): List<Placed> =
         table.spots.flatMapIndexed { spotNumber, spot ->
             val cards = table.cards(spot)
             val hidden = table.hiddenIn(spot)
             val closeTogether = spot.pile == Pile.Deck || layout.slice(spot, cards.size, hidden) < 12f
+            val spreadOut = spread && spot == Spot.Deal
             cards.mapIndexed { i, card ->
                 val top = i == cards.lastIndex
                 val uncovered = lifted != null && lifted.first == spot && i == lifted.second - 1
+                if (spreadOut) {
+                    // Over the stacks it spreads across
+                    return@mapIndexed Placed(card, spot, i, layout.spreadBox(i, cards.size), z = 10_000f + i, faceUp = true,
+                        covered = false, shadowed = true)
+                }
                 Placed(
                     card = card,
                     spot = spot,

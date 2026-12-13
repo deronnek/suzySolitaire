@@ -21,6 +21,38 @@ class TableLayoutTest {
     )
 
     @Test
+    fun theSpreadOutDealShowsEveryCardsCornerOnTheTable() {
+        for ((name, t) in windows) {
+            for (count in listOf(2, 8, 20, 34)) {
+                val boxes = (0 until count).map { t.spreadBox(it, count) }
+                assertEquals("$name: it spreads from the deal's spot", t.outline(Spot.Deal), boxes[0])
+                for ((under, over) in boxes.zipWithNext()) {
+                    if (under.left == over.left) {
+                        assertTrue("$name, $count cards: each corner shows", over.top - under.top >= t.cardHeight * 0.25f)
+                    }
+                    else {
+                        // Side by side, or close enough that the corner of each column still shows
+                        assertTrue("$name, $count cards: columns go right, corners showing", over.left - under.left >= t.cardWidth * 0.35f)
+                    }
+                }
+                assertTrue("$name, $count cards: it stays on the table", boxes.all { it.bottom <= t.tableBottom + 0.01f && it.right <= t.width })
+            }
+        }
+    }
+
+    @Test
+    fun theDeckLooksAsThickAsItIs() {
+        for ((name, t) in windows) {
+            val depth = { count: Int -> t.cardBox(Spot.Deck, 0, count).top - t.cardBox(Spot.Deck, count - 1, count).top }
+            assertEquals("$name: the top card sits on the deck's spot", t.outline(Spot.Deck), t.cardBox(Spot.Deck, 33, 34))
+            assertEquals("$name: one card has no layers", 0f, depth(1))
+            assertTrue("$name: 34 cards look thicker than 8", depth(34) > depth(8) && depth(8) > 0f)
+            assertTrue("$name: it doesn't grow past four layers", depth(50) == depth(34))
+            assertEquals("$name: the stack takes in its bottom card", t.cardBox(Spot.Deck, 0, 34).bottom, t.stackBox(Spot.Deck, 34).bottom)
+        }
+    }
+
+    @Test
     fun windowSizeChoosesLayout() {
         assertFalse(TableLayout(412f, 915f).roomy)
         assertFalse("a phone on its side", TableLayout(915f, 412f).roomy)
