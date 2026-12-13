@@ -3,8 +3,10 @@ package net.dseelig.suzesolitaire.ui
 import net.dseelig.suzesolitaire.game.Pile
 import net.dseelig.suzesolitaire.game.Spot
 import net.dseelig.suzesolitaire.game.Variant
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 // A rectangle in dp
 data class Box(val left: Float, val top: Float, val width: Float, val height: Float) {
@@ -38,7 +40,9 @@ data class Insets(val left: Float = 0f, val top: Float = 0f, val right: Float = 
 // left and its foundations on the right, FreeCell's free cells then its foundations, with a wider gap between them, and
 // Spider's deck then its eight foundations.  In portrait the rows run from New Game's left edge to Undo's right, below them; in landscape, between
 // them, starting level with them.  The columns stop above the score in either.
-class TableLayout(val width: Float, val height: Float, val insets: Insets = Insets(), val variant: Variant = Variant.Suze) {
+// density is the screen's pixels to a dp, which the deck's depth is rounded to
+class TableLayout(val width: Float, val height: Float, val insets: Insets = Insets(), val variant: Variant = Variant.Suze,
+                  val density: Float = 1f) {
     val roomy = min(width, height) >= 600f
     val landscape = width > height
 
@@ -207,7 +211,7 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
     fun cardBox(spot: Spot, index: Int, count: Int, hidden: Int = 0): Box {
         val (x, y) = origin(spot)
         if (spot.pile == Pile.Deck) {
-            val shift = deckLayer(index, count) * deckLayerStep
+            val shift = deckShift(index, count)
             return Box(x + shift, y + shift, cardWidth, cardHeight)
         }
         val offset = when (spot.pile) {
@@ -218,20 +222,28 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
         return Box(x, y + offset, cardWidth, cardHeight)
     }
 
-    // The deck looks as thick as it is: the cards under the top one show below it and as far to its right, in up to six
-    // layers, one for every six cards or so.  Which layer card index of count is in, 0 for the top card's, as the iOS
-    // app's deck has them.
-    private fun deckLayer(index: Int, count: Int): Int {
+    // How far below and right of the top card card index of count in the deck sits, as the iOS app's deck has them.  The
+    // deck looks as thick as it is: a full deck fullDeckDepth deep and fewer cards less, to the screen's pixel, so it
+    // gets thinner with every deal.  The cards' edges show a layer apart down from the top card, the bottom card's at the
+    // foot.
+    private fun deckShift(index: Int, count: Int): Float {
         if (count < 2) {
-            return 0
+            return 0f
         }
-        val layers = min(6, (count + 5) / 6)
-        return (count - 1 - index) * layers / (count - 1)
+        val full = fullDeckDepth
+        val share = (min(count, FULL_DECK) - 1).toFloat() / (FULL_DECK - 1)
+        val depth = max(1f, (full * share * density).roundToInt().toFloat()) / density
+        val layers = max(1, ceil(depth / deckLayerStep).toInt())
+        val layer = (count - 1 - index) * layers / (count - 1)
+        return if (layer == layers) depth else layer * deckLayerStep
     }
 
-    // How far apart the deck's layers are, down and right: a point, or more for bigger cards, which keeps the deck clear
-    // of the stacks beside it
-    private val deckLayerStep get() = max(1f, cardWidth / 100f)
+    // How deep a full deck looks, down and right: six dp, or more for bigger cards, to the screen's pixel, which keeps the
+    // deck clear of the stacks beside it
+    private val fullDeckDepth get() = (FULL_DECK_LAYERS * max(1f, cardWidth / 100f) * density).roundToInt() / density
+
+    // How far apart the edges of the deck's cards show: every other pixel, or more for bigger cards
+    private val deckLayerStep get() = max(2, (cardWidth / 150f * density).roundToInt()) / density
 
     // The whole area a stack covers, for finding where a card is dropped.  The deck's bottom card is the one furthest
     // down.
@@ -289,6 +301,9 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
         const val ROOMY_SLICE = 30f
         // How much closer face-down cards sit in a column than face-up ones
         const val HIDDEN_SLICE = 0.4f
+        // How deep a full deck looks, in dp for a card up to 100dp wide, and how many cards that is
+        const val FULL_DECK_LAYERS = 6
+        const val FULL_DECK = 34
 
         // How many columns each game has
         fun columnCount(variant: Variant) = when (variant) {

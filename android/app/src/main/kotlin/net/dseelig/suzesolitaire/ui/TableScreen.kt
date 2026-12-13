@@ -117,7 +117,9 @@ fun TableScreen(vm: GameViewModel, onHowToPlay: () -> Unit, onStats: () -> Unit,
                 safe.getRight(this, direction).toDp().value, safe.getBottom(this).toDp().value)
         }
         val variant = vm.game.table.variant
-        val layout = remember(maxWidth, maxHeight, insets, variant) { TableLayout(maxWidth.value, maxHeight.value, insets, variant) }
+        val layout = remember(maxWidth, maxHeight, insets, variant, density) {
+            TableLayout(maxWidth.value, maxHeight.value, insets, variant, density.density)
+        }
         Table(vm, layout, closingPress)
         Controls(vm, layout, onHowToPlay, onStats, onChooseCardBack)
         StackSemantics(vm, layout)
@@ -258,7 +260,7 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
             .background(cardFaces.paper)
             // A deck's layers are outlined as thinly as the screen can show, and fainter
             .then(if (p.layer) Modifier.border(with(density) { 1.toDp() }, Color.Black.copy(alpha = 0.3f), corner)
-                  else Modifier.border(0.5.dp, Color.Black.copy(alpha = 0.8f), corner))
+                  else Modifier.border(0.5.dp, Color.Black.copy(alpha = if (p.overLayers) 0.35f else 0.8f), corner))
             .then(if (p.card in selected) Modifier.border(3.dp, colors.dropHighlight, corner) else Modifier)
             .clearAndSetSemantics {}) {
             if (image != null) {

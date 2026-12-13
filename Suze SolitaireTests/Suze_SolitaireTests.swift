@@ -160,8 +160,8 @@ final class Suze_SolitaireTests: XCTestCase {
             vc.redrawTable()
             // The top card sits at the top, the bottom one furthest down, and the stack takes them all in
             XCTAssertEqual(deck.cards.last!.view.frame.origin, .zero)
-            XCTAssertEqual(deck.view.bounds.height, deck.cards[0].view.frame.maxY)
-            XCTAssertGreaterThanOrEqual(deck.view.bounds.width, deck.cards[0].view.frame.maxX)
+            XCTAssertEqual(deck.view.bounds.height, deck.cards[0].view.frame.maxY, accuracy: 0.001)
+            XCTAssertEqual(deck.view.bounds.width, deck.cards[0].view.frame.maxX, accuracy: 0.001)
             depths.append(deck.cards[0].view.frame.minY)
             // Only the top card's back shows; under it are the cards' bare paper edges, the ones between the top and
             // bottom cards outlined faintly
@@ -170,10 +170,21 @@ final class Suze_SolitaireTests: XCTestCase {
             if deck.cards.count > 2 {
                 XCTAssertEqual(deck.cards[1].view.layer.borderWidth, 1 / UIScreen.main.scale)
                 XCTAssertEqual(deck.cards[0].view.layer.borderWidth, Card.outlineWidth)
+                XCTAssertEqual(deck.cards.last!.view.layer.borderColor, Card.deckTopOutlineColor.cgColor)
+                // The cards' edges show every other pixel down from the top card's, the bottom card's anywhere below
+                let scale = UIScreen.main.scale
+                let edges = Set(deck.cards.dropFirst().map { Int(($0.view.frame.minY * scale).rounded()) }).sorted()
+                XCTAssertEqual(edges, Array(stride(from: 0, to: edges.count * 2, by: 2)))
             }
             vc.deal!.addCard(toadd: deck.getTopCard()!)
         }
         XCTAssertEqual(depths.last, 0, "A single card has no layers under it")
+        // It gets thinner with every deal of three, to the screen's pixel, and its cards' edges show every other pixel
+        let scale = UIScreen.main.scale
+        XCTAssertTrue(depths.allSatisfy { abs(($0 * scale).rounded() - $0 * scale) < 0.001 })
+        let dealt = stride(from: 0, to: depths.count, by: 3).map { depths[$0] }
+        XCTAssertTrue(zip(dealt, dealt.dropFirst()).allSatisfy { $0 > $1 }, "\(dealt)")
+        XCTAssertEqual(depths.first! * scale, 18, accuracy: 0.001, "a full deck is 18 pixels deep on a 3x screen")
         XCTAssertGreaterThan(depths.first!, depths[depths.count - 5], "34 cards look thicker than 4")
         XCTAssertGreaterThan(depths.first!, depths[depths.count - 9], "34 cards look thicker than 8")
         XCTAssertEqual(depths, depths.sorted(by: >))

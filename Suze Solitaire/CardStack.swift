@@ -150,8 +150,10 @@ class CardStack: NSObject {
         if self.stackType == .suitstack || self.stackType == .cardstack {
             self.baseSliceHeight = compact ? Int(Double(cardHeight)/2.5) : 30
         }
-        // The deck's layers (see deckShift)
-        self.deckLayerStep = max(1, CGFloat(width) / 100)
+        // The deck's depth and layers (see deckShift)
+        let scale = UIScreen.main.scale
+        self.fullDeckDepth = (CGFloat(CardStack.fullDeckLayers) * max(1, CGFloat(width) / 100) * scale).rounded() / scale
+        self.deckLayerStep = max(2, (CGFloat(width) / 150 * scale).rounded()) / scale
         self.cardSliceHeight = self.baseSliceHeight
         if let maxHeight = maxHeight, self.cards.count > 1, !self.squared, self.stackType == .cardstack || self.stackType == .fub || self.stackType == .deal {
             // Each face-down card takes a fraction of a face-up one's room
@@ -161,7 +163,8 @@ class CardStack: NSObject {
         // An empty stack still gets a full card-sized outline.  The deck's bottom card is the one furthest down and right.
         rect.size.height = CGFloat(cardHeight + self.offset(self.stackType == .deck ? 0 : max(self.cards.count - 1, 0)))
         if self.stackType == .deck {
-            rect.size.width += ceil(self.deckShift(0).x)
+            rect.size.width  += self.deckShift(0).x
+            rect.size.height = CGFloat(cardHeight) + self.deckShift(0).y
         }
         self.view.frame = rect
         
@@ -173,20 +176,30 @@ class CardStack: NSObject {
         self.updateShadows()
     }
 
-    // How far apart the deck's layers are, down and right: a point, or more for bigger cards, which keeps the deck clear
-    // of the stacks beside it
+    // How deep a full deck looks, down and right: six points, or more for bigger cards, to the screen's pixel, which keeps
+    // the deck clear of the stacks beside it.  fullDeck cards make a full deck.
+    var fullDeckDepth: CGFloat = 6
+    static let fullDeckLayers = 6
+    static let fullDeck = 34
+    // How far apart the edges of the deck's cards show: every other pixel, or more for bigger cards
     var deckLayerStep: CGFloat = 1
 
     // Where card i of the deck sits.  The deck looks as thick as it is: the cards under the top one show below it and as
-    // far to its right, in up to six layers, one for every six cards or so.
+    // far to its right, a full deck fullDeckDepth deep and fewer cards less, to the screen's pixel, so it gets thinner
+    // with every deal.  The cards' edges show a layer apart down from the top card, the bottom card's at the foot.
     func deckShift(_ i: Int) -> CGPoint {
         let count = self.cards.count
         guard count > 1, !self.squared else {
             return .zero
         }
-        let layers = min(6, (count + 5) / 6)
-        let layer  = CGFloat((count - 1 - i) * layers / (count - 1))
-        return CGPoint(x: layer * self.deckLayerStep, y: layer * self.deckLayerStep)
+        let scale  = UIScreen.main.scale
+        let full   = self.fullDeckDepth
+        let share  = CGFloat(min(count, CardStack.fullDeck) - 1) / CGFloat(CardStack.fullDeck - 1)
+        let depth  = max(1, (full * share * scale).rounded()) / scale
+        let layers = max(1, Int((depth / self.deckLayerStep).rounded(.up)))
+        let layer  = (count - 1 - i) * layers / (count - 1)
+        let shift  = layer == layers ? depth : CGFloat(layer) * self.deckLayerStep
+        return CGPoint(x: shift, y: shift)
     }
 
     // How far down the stack card i sits: fanned, face-down cards closer, in an upper stack with the card under the top
@@ -266,8 +279,9 @@ class CardStack: NSObject {
         let layered = self.stackType == .deck && self.offset(0) > 0
         for (i, card) in self.cards.enumerated() {
             let layer = layered && i > 0 && i < self.cards.count - 1
+            let top   = layered && i == self.cards.count - 1
             card.view.layer.borderWidth = layer ? Card.layerOutlineWidth : Card.outlineWidth
-            card.view.layer.borderColor = (layer ? Card.layerOutlineColor : Card.outlineColor).cgColor
+            card.view.layer.borderColor = (layer ? Card.layerOutlineColor : top ? Card.deckTopOutlineColor : Card.outlineColor).cgColor
             card.view.layer.shadowOpacity = shadowed(i) ? Card.shadowOpacity : 0
             card.setShadowPath(trimmingTop: i == 0 || i == self.cards.count - 1 ? 0 : middleTrim)
         }

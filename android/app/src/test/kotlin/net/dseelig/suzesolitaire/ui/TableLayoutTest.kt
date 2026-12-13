@@ -7,6 +7,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 class TableLayoutTest {
@@ -44,6 +46,20 @@ class TableLayoutTest {
     }
 
     @Test
+    fun theDeckGetsThinnerWithEveryDealToThePixel() {
+        for (density in listOf(2f, 2.625f, 3f)) {
+            val t = TableLayout(412f, 915f, Insets(top = 48f, bottom = 24f), density = density)
+            val depth = { count: Int -> t.cardBox(Spot.Deck, 0, count).top - t.cardBox(Spot.Deck, count - 1, count).top }
+            val depths = (34 downTo 1 step 3).map { depth(it) }
+            assertTrue("$density: $depths", depths.zipWithNext().all { (a, b) -> a > b })
+            assertTrue("$density: on whole pixels", depths.all { abs(it * density - (it * density).roundToInt()) < 0.001f })
+            // The cards' edges show every other pixel down from the top card's, the bottom card's anywhere below
+            val edges = (1 until 34).map { (t.cardBox(Spot.Deck, it, 34).top - t.outline(Spot.Deck).top) * density }.map { it.roundToInt() }.toSet().sorted()
+            assertEquals("$density", (0 until edges.size).map { it * 2 }, edges)
+        }
+    }
+
+    @Test
     fun theDeckLooksAsThickAsItIs() {
         for ((name, t) in windows) {
             val depth = { count: Int -> t.cardBox(Spot.Deck, 0, count).top - t.cardBox(Spot.Deck, count - 1, count).top }
@@ -69,6 +85,7 @@ class TableLayoutTest {
         // The rest show their paper edges, the ones between the top and bottom cards outlined faintly
         assertEquals(listOf(true), deck.filter { !it.covered }.map { it.index == deck.lastIndex && !it.layer })
         assertEquals((1 until deck.lastIndex).toList(), deck.filter { it.layer }.map { it.index })
+        assertEquals(listOf(deck.lastIndex), deck.filter { it.overLayers }.map { it.index })
     }
 
     @Test

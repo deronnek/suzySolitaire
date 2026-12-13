@@ -25,6 +25,8 @@ data class Placed(
     val shadowed: Boolean,
     // A card between the deck's top and bottom ones, whose edge shows as a layer of the deck, outlined faintly
     val layer: Boolean = false,
+    // The deck's top card over its layers, outlined more lightly than the other cards
+    val overLayers: Boolean = false,
 )
 
 object Placement {
@@ -55,6 +57,7 @@ object Placement {
                     covered = (spot.pile == Pile.Blind || spot.pile == Pile.Deal || spot.pile == Pile.Deck) && !top && !uncovered,
                     shadowed = !closeTogether || top || i == 0 || i == hidden,
                     layer = spot.pile == Pile.Deck && i > 0 && !top,
+                    overLayers = spot.pile == Pile.Deck && top && i > 0,
                 )
             }
         }

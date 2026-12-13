@@ -130,6 +130,8 @@ class Card: NSObject {
     // fainter, and as thin as the screen can show
     static let layerOutlineColor = UIColor.black.withAlphaComponent(0.3)
     static var layerOutlineWidth: CGFloat { 1 / UIScreen.main.scale }
+    // The outline of the deck's top card, over its layers, lighter than the other cards'
+    static let deckTopOutlineColor = UIColor.black.withAlphaComponent(0.35)
 
     // A plain face, shown on covered cards in the blind and deal so their fanned edges don't give away rank or suit, one
     // for each set of faces' corners
