@@ -1,9 +1,10 @@
 package net.dseelig.suzesolitaire.game
 
-// What Hint points at: moves to make in turn, or the deck
+// What Hint points at: moves to make in turn, or the deck.  Or, in FreeCell, that no moves win from here any more.
 sealed interface Hint {
     data class Moves(val moves: List<Move>) : Hint
     data object Deal : Hint
+    data object CantWin : Hint
 }
 
 // How far ahead Hint looks for moves that together get somewhere, and how many tables it looks at on the way, so it
@@ -13,15 +14,20 @@ private const val PLAN_TABLES = 400
 // How many tables a game goes through without getting lastingly further before Hint suggests only moves that do
 const val WANDER_LIMIT = 60
 
-// What Hint suggests.  In FreeCell, the moves that win, if the solver finds them (see FreeCellSolver).  Otherwise, so it
-// always has something while anything new can be done: a move that gets somewhere (see findMove); failing that, a few
+// What Hint suggests.  In FreeCell, the moves that win, if the solver finds them (see FreeCellSolver), or that it can't
+// be won, so Hint can say so rather than lead on to a loss.  Otherwise, so it always has something while anything new can be done: a move that gets somewhere (see findMove); failing that, a few
 // moves that together get somewhere (see plan); then dealing, if a card the deck turns up could be played; then any
 // other move; then dealing anyway.  None of them leads back to a table in seen, the ones the game has been through
 // since it last got lastingly further (see Visited), so following hints never goes round in circles.  Nor do they wander on without getting anywhere: once seen reaches WANDER_LIMIT, Hint suggests only moves
 // that get lastingly further, and if there's none, there's no hint, and no moves left.
 fun Table.hint(seen: Set<Table> = emptySet()): Hint? {
     if (variant == Variant.FreeCell) {
-        (FreeCellSolver(this).solve() as? FreeCellSolver.Outcome.Win)?.moves?.takeIf { it.isNotEmpty() }?.let { return Hint.Moves(it) }
+        when (val outcome = FreeCellSolver(this).solve()) {
+            is FreeCellSolver.Outcome.Win -> if (outcome.moves.isNotEmpty()) return Hint.Moves(outcome.moves)
+            // With no move at all, it's No moves left, as in the other games
+            FreeCellSolver.Outcome.Lost -> if (candidateMoves().isNotEmpty()) return Hint.CantWin
+            FreeCellSolver.Outcome.Unknown -> {}
+        }
     }
     val wandering = seen.size >= WANDER_LIMIT
     findMove()?.takeIf { usefulMove(it, seen, wandering) }?.let { return Hint.Moves(listOf(it)) }

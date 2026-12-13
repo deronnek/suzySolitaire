@@ -53,6 +53,9 @@ import kotlin.random.Random
 // A message for a dialog, such as how a purchase went
 data class Notice(val title: String, val message: String)
 
+// How many turns Undo takes back to where FreeCell can still be won, or null if it can't
+data class CantWin(val turnsBack: Int?)
+
 // A card (and the cards on top of it) Hint points at, or the deck; changes each time so the same hint can wiggle again
 data class HintTarget(val cards: List<Card>, val deck: Boolean, val serial: Int)
 
@@ -116,6 +119,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // What the "nothing to play" banner says, if it's showing
     var noMoves by mutableStateOf<PlayState?>(null)
+        private set
+    // When Hint finds FreeCell can't be won from here, a banner says so: with Undo back to where it still could be, if
+    // Undo can take back that many turns, or else New Game.  It goes with the next turn.
+    var cantWin by mutableStateOf<CantWin?>(null)
         private set
     var hint by mutableStateOf<HintTarget?>(null)
         private set
@@ -371,6 +378,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         autoMoves = session.autoMoves
         selection = selection?.takeIf { (spot, index) -> index < game.table.cards(spot).size }
         visited.add(game.table)
+        cantWin = null
         updateNoMoves()
         if (save) {
             save()
@@ -398,7 +406,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 hint = HintTarget(emptyList(), deck = true, serial = serial)
                 announce(if (table.deck.isEmpty()) "Turn the deck over" else if (variant == Variant.Spider) "Deal a card onto every column" else "Deal more cards")
             }
+            Hint.CantWin -> {
+                noMovesJob?.cancel()
+                noMoves = null
+                cantWin = CantWin(session.turnsBackToAWin(CANT_WIN_LOOK_BACK))
+                announce("Can't be won from here")
+            }
             null -> updateNoMoves(forHint = true)
+        }
+    }
+
+    // Takes back turns all at once, to where FreeCell can still be won
+    fun undoTurns(turns: Int) {
+        if (!finishing && session.canUndo) {
+            stopAutoMoves()
+            repeat(turns) { session.undo() }
+            publish()
+            announce("Undone")
         }
     }
 
@@ -648,6 +672,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val SHOWS_NO_MOVES = "ShowsNoMoves"
+        // How far back Undo looks for a table that can still be won, so the banner comes up at once
+        const val CANT_WIN_LOOK_BACK = 30
         const val HIGHLIGHTS_DROPS = "HighlightsDrops"
         const val DEALING = "Dealing"
         const val VARIANT = "Game"

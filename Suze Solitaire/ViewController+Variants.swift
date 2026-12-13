@@ -372,7 +372,7 @@ extension ViewController {
                     table = table.move(moves[0])
                 case .deal:
                     table = table.dealt()
-                case nil:
+                case .cantWin, nil:
                     break
             }
         }
@@ -380,6 +380,33 @@ extension ViewController {
         self.build(table)
         self.redrawTable()
         self.saveGame()
+    }
+
+    // -DemoCantWin YES deals a FreeCell game a move from lost, makes the move (putting the Six of Clubs up too soon, so
+    // the Five of Diamonds has nowhere to go) and asks for a hint, to see the banner that says it can't be won
+    func demoCantWin() {
+        let cards = { (names: String) in names.split(separator: " ").map { name -> PlayingCard in
+            PlayingCard.of(["A": 1, "J": 11, "Q": 12, "K": 13][String(name.dropLast())] ?? Int(name.dropLast())!,
+                           "CDHS".firstIndex(of: name.last!)!.utf16Offset(in: "CDHS"))
+        } }
+        let table = Table(blind: [], deck: [], deal: [],
+                          upper: [cards("AH 2H 3H 4H 5H 6H"), cards("AS 2S 3S 4S 5S 6S 7S 8S"), cards("AC 2C 3C 4C 5C"), []],
+                          lower: [cards("5D"), cards("JC 10D"), cards("JD 10S 9H"), cards("AD 10C 7H QS"), cards("8C 7D 6C"),
+                                  cards("KD QC JH"), cards("9C QD 8H KH KS QH JS 10H 9S 8D 7C 6D"), cards("9D")],
+                          starter: 1, variant: .freeCell, cells: [cards("3D"), cards("2D"), cards("4D"), cards("KC")],
+                          hidden: Array(repeating: 0, count: 8))
+        self.clearTable()
+        self.build(table)
+        self.redrawTable()
+        self.undoHistory.removeAll()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            if let (card, from, to) = self.stackMove(Move(from: .lower(4), index: 2, to: .upper(2))) {
+                self.performMove(card: card, from: from, to: to)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                self.showHint()
+            }
+        }
     }
 
     // scripts/freecell-video.sh passes -DemoFreeCellRun YES to deal a FreeCell game with a run of six from the Jack of

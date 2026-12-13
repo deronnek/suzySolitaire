@@ -133,22 +133,22 @@ struct FreeCellSolver {
                     }
                 }
             }
-            // Runs between columns: onto the card each fits, or as many as can go to an empty column, unless that's the
-            // whole column
+            // Runs between columns: onto the card each fits, or any number that can go to an empty column, short of the
+            // whole column.  Every move counts, so a game the solver can't win is lost.
             for from in self.columns.indices where !self.columns[from].isEmpty {
                 let stack = self.columns[from]
                 let run = self.runLength(from)
                 for to in self.columns.indices where to != from {
-                    var count = 0
+                    var counts = [Int]()
                     if let under = self.columns[to].last {
-                        count = (1...run).first { State.goesOn(stack[stack.count - $0], under) } ?? 0
-                        count = count <= self.capacity(toEmpty: false) ? count : 0
+                        if let count = (1...run).first(where: { State.goesOn(stack[stack.count - $0], under) }), count <= self.capacity(toEmpty: false) {
+                            counts = [count]
+                        }
                     }
                     else if to == firstEmptyColumn {
-                        count = min(run, self.capacity(toEmpty: true))
-                        count = count < stack.count ? count : 0
+                        counts = Array((1...min(run, self.capacity(toEmpty: true))).reversed()).filter { $0 < stack.count }
                     }
-                    if count > 0 {
+                    for count in counts {
                         add(Move(from: .lower(from), index: stack.count - count, to: .lower(to))) { state in
                             state.columns[to] += stack.suffix(count)
                             state.columns[from].removeLast(count)

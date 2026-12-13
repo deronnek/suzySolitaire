@@ -25,12 +25,13 @@ extension ViewController {
         self.undoHistory.append(game)
     }
 
-    // Puts the table back as it was before the last turn, sliding the cards back to where they were
-    func undoTurn() {
+    // Puts the table back as it was before the last turn, sliding the cards back to where they were, or to where they
+    // were in frames, when several turns are taken back at once
+    func undoTurn(slidingFrom frames: [Int: CGRect]? = nil) {
         guard let game = self.undoHistory.popLast(), let board = game.board else {
             return
         }
-        let frames = self.cardFrames()
+        let frames = frames ?? self.cardFrames()
         // Undoing a New Game brings back the game it replaced, with its moves and time; any other undo keeps counting them
         let undoesNewGame = self.gameBeforeNewGame != nil
         self.clearTable()

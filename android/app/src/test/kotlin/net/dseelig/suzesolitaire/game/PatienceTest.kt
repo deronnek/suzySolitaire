@@ -302,6 +302,34 @@ class PatienceTest {
         assertEquals(FreeCellSolver.Outcome.Lost, FreeCellSolver(lost).solve(limit = 2000))
     }
 
+    // The same as the iOS app's testHintSaysWhenFreeCellCantBeWonAndUndoGoesBackToWhereItCould.  Putting the Six of Clubs
+    // up too soon leaves the Five of Diamonds nowhere to go, and the game lost.
+    @Test
+    fun hintSaysWhenFreeCellCantBeWonAndUndoGoesBackToWhereItCould() {
+        val table = Table(emptyList(), emptyList(), emptyList(),
+            listOf(cards("AH 2H 3H 4H 5H 6H"), cards("AS 2S 3S 4S 5S 6S 7S 8S"), cards("AC 2C 3C 4C 5C"), emptyList()),
+            listOf(cards("5D"), cards("JC 10D"), cards("JD 10S 9H"), cards("AD 10C 7H QS"), cards("8C 7D 6C"), cards("KD QC JH"),
+                   cards("9C QD 8H KH KS QH JS 10H 9S 8D 7C 6D"), cards("9D")),
+            1, Variant.FreeCell, cells = listOf(cards("3D"), cards("2D"), cards("4D"), cards("KC")), hidden = List(8) { 0 })
+        assertTrue(table.isValid)
+        assertTrue(table.hint() is Hint.Moves)
+        val lost = table.move(Spot.lower(4), 2, Spot.upper(2))
+        assertEquals(FreeCellSolver.Outcome.Lost, FreeCellSolver(lost).solve())
+        assertEquals(Hint.CantWin, lost.hint())
+
+        // Undo goes back to where it could still be won, with the free undo too
+        for (unlimited in listOf(true, false)) {
+            val session = Session(Game(table, score = 0, wins = 0, losses = 0), unlimitedUndo = unlimited)
+            assertTrue(session.move(Spot.lower(4), 2, Spot.upper(2)))
+            assertEquals(lost, session.table)
+            assertEquals(1, session.turnsBackToAWin(30))
+            session.undo()
+            assertEquals(table, session.table)
+        }
+        // With nothing to take back, there's only a new game
+        assertNull(Session(Game(lost, score = 0, wins = 0, losses = 0), unlimitedUndo = true).turnsBackToAWin(30))
+    }
+
     @Test
     fun freeCellHintsLeadToAWin() {
         var table = Table.deal(Variant.FreeCell, Random(3))
@@ -338,11 +366,12 @@ class PatienceTest {
                 var steps = 0
                 while (!table.isWon) {
                     visited.add(table)
-                    val hint = table.hint(visited.seen) ?: break
+                    val hint = table.hint(visited.seen)?.takeIf { it != Hint.CantWin } ?: break
                     val before = table
                     table = when (hint) {
                         is Hint.Moves -> hint.moves.fold(table) { t, m -> visited.add(t); t.move(m.from, m.index, m.to) }
                         Hint.Deal -> table.dealt()
+                        Hint.CantWin -> table
                     }
                     val dealtToAPlay = hint == Hint.Deal && before.dealHelps(visited.seen)
                     assertTrue("$variant game $game step $steps went back", dealtToAPlay || table !in visited.seen || table.gotFurtherThan(before))

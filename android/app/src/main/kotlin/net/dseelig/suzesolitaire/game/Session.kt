@@ -63,6 +63,16 @@ class Session(game: Game, var autoMoves: Boolean = false, var unlimitedUndo: Boo
     // How many turns Undo could take back with Unlimited Undo
     val turnsRecorded: Int get() = history.size
 
+    // How many turns Undo has to take back, looking back at most lookBack, to get to a FreeCell table the solver doesn't
+    // find lost, if it can take back that many.  Right after New Game, Undo brings back the game it replaced instead.
+    fun turnsBackToAWin(lookBack: Int): Int? {
+        if (justDealtNewGame || !canUndo) {
+            return null
+        }
+        val reach = if (unlimitedUndo) minOf(history.size, lookBack) else 1
+        return (1..reach).firstOrNull { back -> FreeCellSolver(history[history.size - back].table).solve() != FreeCellSolver.Outcome.Lost }
+    }
+
     // The game with the time on its clock up to now, for saving
     val current: Game get() = game.copy(seconds = elapsed)
 

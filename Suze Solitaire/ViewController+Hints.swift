@@ -44,6 +44,8 @@ extension ViewController {
                 // The deck's top card, or its outline when it's empty and needs turning over
                 self.wiggle([self.deck?.cards.last?.view ?? self.deck?.view].compactMap { $0 })
                 self.announce(self.deck?.cards.isEmpty ?? true ? "Turn the deck over" : self.variant == .spider ? "Deal a card onto every column" : "Deal more cards")
+            case .cantWin:
+                self.showCantWinBanner()
             case nil:
                 self.updateNoMovesBanner(forHint: true)
         }

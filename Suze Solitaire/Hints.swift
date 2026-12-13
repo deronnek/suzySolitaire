@@ -3,10 +3,11 @@
 //  Suze Solitaire
 //
 
-// What Hint points at: moves to make in turn, or the deck
+// What Hint points at: moves to make in turn, or the deck.  Or, in FreeCell, that no moves win from here any more.
 enum Hint: Equatable {
     case moves([Move])
     case deal
+    case cantWin
 }
 
 extension Table {
@@ -18,7 +19,8 @@ extension Table {
     // How many tables a game goes through without getting lastingly further before Hint suggests only moves that do
     static let wanderLimit = 60
 
-    // What Hint suggests.  In FreeCell, the moves that win, if the solver finds them (see FreeCellSolver).  Otherwise,
+    // What Hint suggests.  In FreeCell, the moves that win, if the solver finds them (see FreeCellSolver), or that it
+    // can't be won, so Hint can say so rather than lead on to a loss.  Otherwise,
     // so it always has something while anything new can be done: a move that gets somewhere (see
     // findMove); failing that, a few moves that together get somewhere (see plan); then dealing, if a card the deck
     // turns up could be played; then any other move; then dealing anyway.  None of them leads back to a table in seen,
@@ -26,8 +28,13 @@ extension Table {
     // goes round in circles.  Nor do they wander on without getting anywhere: once seen reaches wanderLimit, Hint
     // suggests only moves that get lastingly further, and if there's none, there's no hint, and no moves left.
     func hint(seen: Set<Table> = []) -> Hint? {
-        if self.variant == .freeCell, case .win(let moves) = FreeCellSolver(self).solve(), !moves.isEmpty {
-            return .moves(moves)
+        if self.variant == .freeCell {
+            switch FreeCellSolver(self).solve() {
+                case .win(let moves) where !moves.isEmpty:       return .moves(moves)
+                // With no move at all, it's No moves left, as in the other games
+                case .lost where !self.candidateMoves().isEmpty: return .cantWin
+                default:                                         break
+            }
         }
         let wandering = seen.count >= Table.wanderLimit
         if let move = self.findMove(), self.isUseful(move, seen: seen) {

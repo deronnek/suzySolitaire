@@ -439,14 +439,27 @@ private fun ToggleItem(text: String, on: Boolean, onToggle: () -> Unit) {
 
 // After each turn, when nothing on the table can be played: "Nothing to play" with Deal (or Turn Over) when a card the
 // deck would turn up can be, and "No moves left" with New Game when going through the whole deck wouldn't help either.
+// Or, when Hint finds FreeCell can't be won, "Can't be won from here" with Undo back to where it could, or New Game.
 // Material's snackbar, placed where the iOS app puts its banner.
 @Composable
 private fun NoMovesBanner(vm: GameViewModel, layout: TableLayout) {
-    val state = vm.noMoves ?: return
+    val cantWin = vm.cantWin
+    val state = vm.noMoves
+    if (cantWin == null && state == null) {
+        return
+    }
     val turnOver = vm.game.table.deck.isEmpty()
-    val (message, action) = when (state) {
-        PlayState.NeedsDeal -> "Nothing to play" to if (turnOver) "Turn Over" else "Deal"
+    val (message, action) = when {
+        cantWin != null -> "Can't be won from here" to if (cantWin.turnsBack != null) "Undo" else "New Game"
+        state == PlayState.NeedsDeal -> "Nothing to play" to if (turnOver) "Turn Over" else "Deal"
         else -> "No moves left" to "New Game"
+    }
+    val act = {
+        when {
+            cantWin?.turnsBack != null -> vm.undoTurns(cantWin.turnsBack)
+            cantWin == null && state == PlayState.NeedsDeal -> vm.deal()
+            else -> vm.newGame()
+        }
     }
     val density = LocalDensity.current
     Layout(
@@ -454,7 +467,7 @@ private fun NoMovesBanner(vm: GameViewModel, layout: TableLayout) {
         content = {
             Snackbar(
                 action = {
-                    TextButton(onClick = { if (state == PlayState.NeedsDeal) vm.deal() else vm.newGame() }) { Text(action) }
+                    TextButton(onClick = act) { Text(action) }
                 },
                 modifier = Modifier.widthIn(max = 420.dp),
             ) { Text(message) }

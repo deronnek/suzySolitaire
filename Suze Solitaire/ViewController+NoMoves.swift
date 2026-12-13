@@ -110,6 +110,69 @@ extension ViewController {
     }
 }
 
+// When Hint finds FreeCell can't be won from here, a banner says so, with Undo back to where it still could be, if Undo
+// can take back that many turns, or else New Game
+extension ViewController {
+
+    // How far back Undo looks for a table that can still be won, so the banner comes up at once
+    static let cantWinLookBack = 30
+
+    func showCantWinBanner() {
+        self.noMovesBannerTimer?.cancel()
+        self.noMovesBannerTimer = nil
+        if let banner = self.noMovesBanner {
+            self.removeBanner(banner, animated: false)
+        }
+        let message = "Can't be won from here"
+        let banner: UIView
+        if let turns = self.turnsBackToAWin() {
+            banner = self.addBanner(message: message, buttonTitle: "Undo", symbol: "arrow.uturn.backward",
+                                    hint: turns == 1 ? "Takes back the last move" : "Takes back \(turns) moves, to where it can still be won") { [unowned self] in
+                self.undoTurns(turns)
+            }
+        }
+        else {
+            banner = self.addBanner(message: message, buttonTitle: "New Game", symbol: "arrow.triangle.2.circlepath",
+                                    hint: "Deals a new game") { [unowned self] in
+                self.startNewGameWithSender(sender: self)
+            }
+        }
+        banner.accessibilityIdentifier = message
+        self.noMovesBanner = banner
+        self.updateAccessibility()
+        self.announce(message)
+    }
+
+    // How many turns Undo has to take back to get to a table the solver doesn't find lost, if it can take back that many
+    func turnsBackToAWin() -> Int? {
+        // Right after New Game, Undo brings back the game it replaced instead
+        guard self.gameBeforeNewGame == nil else {
+            return nil
+        }
+        let reach = self.hasUnlimitedUndo ? min(self.undoHistory.count, ViewController.cantWinLookBack) : self.canUndo ? min(self.undoHistory.count, 1) : 0
+        return (0..<reach).first { back in
+            let game = self.undoHistory[self.undoHistory.count - 1 - back]
+            guard let board = game.board else {
+                return false
+            }
+            return FreeCellSolver(self.table(board, suitStackStarter: game.suitStackStarter)).solve() != .lost
+        }.map { $0 + 1 }
+    }
+
+    // Takes back turns all at once, the cards sliding straight to where they were
+    func undoTurns(_ turns: Int) {
+        if !self.hasUnlimitedUndo {
+            self.undoMove(self)
+            return
+        }
+        self.stopAutoMoves()
+        let frames = self.cardFrames()
+        for _ in 0..<turns {
+            self.undoTurn(slidingFrom: frames)
+        }
+    }
+}
+
 // Notes every touch anywhere in the view it's added to, including drags that are let go without moving a card, without
 // ever recognizing a gesture, so the touches still reach the cards and controls as before
 class TouchWatcher: UIGestureRecognizer {

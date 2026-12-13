@@ -129,8 +129,8 @@ class FreeCellSolver(table: Table) {
                     add(Spot.lower(i), columns[i].size - 1, null) { state -> state.column(i).removeAt(columns[i].size - 1); state.putUp(top) }
                 }
             }
-            // Runs between columns: onto the card each fits, or as many as can go to an empty column, unless that's the
-            // whole column
+            // Runs between columns: onto the card each fits, or any number that can go to an empty column, short of the
+            // whole column.  Every move counts, so a game the solver can't win is lost.
             for (from in columns.indices) {
                 val stack = columns[from]
                 if (stack.isEmpty()) {
@@ -142,16 +142,16 @@ class FreeCellSolver(table: Table) {
                         continue
                     }
                     val under = columns[to].lastOrNull()
-                    var count = 0
-                    if (under != null) {
-                        count = (1..run).firstOrNull { goesOn(stack[stack.size - it], under) } ?: 0
-                        count = if (count <= capacity(toEmpty = false)) count else 0
+                    val counts = if (under != null) {
+                        listOfNotNull((1..run).firstOrNull { goesOn(stack[stack.size - it], under) }?.takeIf { it <= capacity(toEmpty = false) })
                     }
                     else if (to == firstEmptyColumn) {
-                        count = minOf(run, capacity(toEmpty = true))
-                        count = if (count < stack.size) count else 0
+                        (minOf(run, capacity(toEmpty = true)) downTo 1).filter { it < stack.size }
                     }
-                    if (count > 0) {
+                    else {
+                        emptyList()
+                    }
+                    for (count in counts) {
                         add(Spot.lower(from), stack.size - count, Spot.lower(to)) { state ->
                             state.column(to).addAll(stack.takeLast(count))
                             repeat(count) { state.column(from).removeAt(state.columns[from].size - 1) }

@@ -2265,6 +2265,52 @@ extension Suze_SolitaireTests {
         XCTAssertEqual(FreeCellSolver(lost).solve(limit: 2000), .lost)
     }
 
+    // Putting the Six of Clubs up too soon leaves the Five of Diamonds nowhere to go, and the game lost
+    private func freeCellOneMoveFromLost() -> (table: Table, losing: Move) {
+        let table = Table(blind: [], deck: [], deal: [],
+                          upper: [cards("AH 2H 3H 4H 5H 6H"), cards("AS 2S 3S 4S 5S 6S 7S 8S"), cards("AC 2C 3C 4C 5C"), []],
+                          lower: [cards("5D"), cards("JC 10D"), cards("JD 10S 9H"), cards("AD 10C 7H QS"), cards("8C 7D 6C"),
+                                  cards("KD QC JH"), cards("9C QD 8H KH KS QH JS 10H 9S 8D 7C 6D"), cards("9D")],
+                          starter: 1, variant: .freeCell, cells: [cards("3D"), cards("2D"), cards("4D"), cards("KC")],
+                          hidden: Array(repeating: 0, count: 8))
+        return (table, Move(from: .lower(4), index: 2, to: .upper(2)))
+    }
+
+    func testHintSaysWhenFreeCellCantBeWonAndUndoGoesBackToWhereItCould() throws {
+        let (table, losing) = freeCellOneMoveFromLost()
+        XCTAssertTrue(table.isValid)
+        guard case .moves = table.hint() else {
+            return XCTFail("no winning hint")
+        }
+        let lost = table.move(losing)
+        XCTAssertEqual(FreeCellSolver(lost).solve(), .lost)
+        XCTAssertEqual(lost.hint(), .cantWin)
+
+        switchTo(.freeCell)
+        vc.hasUnlimitedUndo = true
+        vc.clearTable()
+        vc.build(table)
+        vc.redrawTable()
+        vc.undoHistory.removeAll()
+        let (card, from, to) = try XCTUnwrap(vc.stackMove(losing))
+        vc.performMove(card: card, from: from, to: to)
+        XCTAssertEqual(vc.table(), lost)
+        vc.showHint()
+        XCTAssertEqual(vc.noMovesBanner?.accessibilityIdentifier, "Can't be won from here")
+        // Undo goes back to where it could still be won, and the banner goes
+        XCTAssertEqual(vc.turnsBackToAWin(), 1)
+        vc.undoTurns(1)
+        XCTAssertEqual(vc.table(), table)
+        XCTAssertNil(vc.noMovesBanner)
+
+        // With nothing to take back, there's only a new game
+        vc.clearTable()
+        vc.build(lost)
+        vc.redrawTable()
+        vc.undoHistory.removeAll()
+        XCTAssertNil(vc.turnsBackToAWin())
+    }
+
     func testFreeCellHintsLeadToAWin() throws {
         var generator = SeededGenerator(seed: 3)
         var table = Table.deal(.freeCell, using: &generator)
@@ -2425,7 +2471,7 @@ extension Suze_SolitaireTests {
                 var steps = 0
                 while !table.isWon {
                     visited.add(table)
-                    guard let hint = table.hint(seen: visited.seen) else {
+                    guard let hint = table.hint(seen: visited.seen), hint != .cantWin else {
                         break
                     }
                     let before = table
@@ -2437,6 +2483,8 @@ extension Suze_SolitaireTests {
                             }
                         case .deal:
                             table = table.dealt()
+                        case .cantWin:
+                            break
                     }
                     let dealtToAPlay = hint == .deal && before.dealHelps(seen: visited.seen)
                     XCTAssertTrue(dealtToAPlay || !visited.seen.contains(table) || table.gotFurther(than: before), "\(variant) game \(game) step \(steps) went back")

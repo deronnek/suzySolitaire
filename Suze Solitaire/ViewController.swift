@@ -270,6 +270,11 @@ class ViewController: UIViewController {
                 self.playHints(hints, seed: UInt64(UserDefaults.standard.integer(forKey: "HintSeed")))
             }
         }
+        if UserDefaults.standard.bool(forKey: "DemoCantWin") && self.doInitTable {
+            DispatchQueue.main.async {
+                self.demoCantWin()
+            }
+        }
         if UserDefaults.standard.bool(forKey: "DemoFreeCellRun") && self.doInitTable {
             DispatchQueue.main.async {
                 self.demoFreeCellRun()
@@ -382,15 +387,20 @@ class ViewController: UIViewController {
         return try? JSONDecoder().decode(SavedGame.self, from: data)
     }
     
+    // The table a saved board of the other games holds
+    func table(_ board: SavedGame.Board, suitStackStarter: Int, suits: Int? = nil, draw: Int? = nil) -> Table {
+        let cards = { (ids: [Int]) in ids.map(PlayingCard.init) }
+        return Table(blind: cards(board.fub), deck: cards(board.deck), deal: cards(board.deal),
+                     upper: board.suitStacks.map(cards), lower: board.cardStacks.map(cards), starter: suitStackStarter,
+                     variant: self.variant, cells: (board.cells ?? []).map(cards), hidden: board.hidden ?? [],
+                     suits: suits ?? self.tableSuits, draw: draw ?? self.tableDraw)
+    }
+
     // Returns false if the saved board isn't a valid deal, in which case the caller should start a new table.  suits is
     // how many Spider was dealt with, and draw how many cards Klondike deals at a time.
     func restoreBoard(_ board: SavedGame.Board, suitStackStarter: Int, suits: Int? = nil, draw: Int? = nil) -> Bool {
         if self.variant != .suze {
-            let cards = { (ids: [Int]) in ids.map(PlayingCard.init) }
-            let table = Table(blind: cards(board.fub), deck: cards(board.deck), deal: cards(board.deal),
-                              upper: board.suitStacks.map(cards), lower: board.cardStacks.map(cards), starter: suitStackStarter,
-                              variant: self.variant, cells: (board.cells ?? []).map(cards), hidden: board.hidden ?? [],
-                              suits: suits ?? self.tableSuits, draw: draw ?? self.tableDraw)
+            let table = self.table(board, suitStackStarter: suitStackStarter, suits: suits, draw: draw)
             guard table.isValid else {
                 print("Saved board is invalid; ignoring it")
                 return false
