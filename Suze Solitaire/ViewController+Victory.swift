@@ -208,6 +208,20 @@ extension ViewController {
         self.keepControlsInFront()
         self.updateAccessibility()
         victory.play()
+        #if DEBUG
+        // scripts/screenshots.sh passes -FreezeWinAfter <seconds> to hold the celebration still that far in, for its
+        // screenshot of the cards flying
+        let freezeAfter = UserDefaults.standard.double(forKey: "FreezeWinAfter")
+        if freezeAfter > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + freezeAfter) { [weak self] in
+                guard let layer = self?.view.window?.layer else {
+                    return
+                }
+                layer.timeOffset = layer.convertTime(CACurrentMediaTime(), from: nil)
+                layer.speed = 0
+            }
+        }
+        #endif
     }
 
     func endCelebration() {
