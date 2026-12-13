@@ -218,14 +218,14 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
         return Box(x, y + offset, cardWidth, cardHeight)
     }
 
-    // The deck looks as thick as it is: the cards under the top one show below it and as far to its right, in up to eight
-    // layers, one for every four cards or so.  Which layer card index of count is in, 0 for the top card's, as the iOS
+    // The deck looks as thick as it is: the cards under the top one show below it and as far to its right, in up to six
+    // layers, one for every six cards or so.  Which layer card index of count is in, 0 for the top card's, as the iOS
     // app's deck has them.
     private fun deckLayer(index: Int, count: Int): Int {
         if (count < 2) {
             return 0
         }
-        val layers = min(8, (count + 3) / 4)
+        val layers = min(6, (count + 5) / 6)
         return (count - 1 - index) * layers / (count - 1)
     }
 

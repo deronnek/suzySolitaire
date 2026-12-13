@@ -50,7 +50,7 @@ class TableLayoutTest {
             assertEquals("$name: the top card sits on the deck's spot", t.outline(Spot.Deck), t.cardBox(Spot.Deck, 33, 34))
             assertEquals("$name: one card has no layers", 0f, depth(1))
             assertTrue("$name: 34 cards look thicker than 8", depth(34) > depth(8) && depth(8) > 0f)
-            assertTrue("$name: it doesn't grow past eight layers", depth(50) == depth(34))
+            assertTrue("$name: it doesn't grow past six layers", depth(50) == depth(34))
             val bottom = t.cardBox(Spot.Deck, 0, 34)
             assertEquals("$name: the layers go as far right as down", depth(34), bottom.left - t.outline(Spot.Deck).left, 0.01f)
             assertEquals("$name: the stack takes in its bottom card", bottom.bottom, t.stackBox(Spot.Deck, 34).bottom)

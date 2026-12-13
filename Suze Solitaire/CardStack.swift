@@ -178,13 +178,13 @@ class CardStack: NSObject {
     var deckLayerStep: CGFloat = 1
 
     // Where card i of the deck sits.  The deck looks as thick as it is: the cards under the top one show below it and as
-    // far to its right, in up to eight layers, one for every four cards or so.
+    // far to its right, in up to six layers, one for every six cards or so.
     func deckShift(_ i: Int) -> CGPoint {
         let count = self.cards.count
         guard count > 1, !self.squared else {
             return .zero
         }
-        let layers = min(8, (count + 3) / 4)
+        let layers = min(6, (count + 5) / 6)
         let layer  = CGFloat((count - 1 - i) * layers / (count - 1))
         return CGPoint(x: layer * self.deckLayerStep, y: layer * self.deckLayerStep)
     }
