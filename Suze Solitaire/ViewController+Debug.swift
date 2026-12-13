@@ -70,6 +70,13 @@ enum DebugAccess {
         if Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" {
             self.isTestFlight = true
         }
+        #if DEBUG
+        // Scripts that film the simulator pass -SkipInstallCheck YES, since asking the App Store there puts up a
+        // sign-in alert over the table.  The copy is then taken for a production one.
+        if UserDefaults.standard.bool(forKey: "SkipInstallCheck") {
+            return
+        }
+        #endif
         guard !self.isTestFlight, let result = try? await AppTransaction.shared else {
             return
         }

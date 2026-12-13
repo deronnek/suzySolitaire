@@ -285,6 +285,16 @@ class ViewController: UIViewController {
                 self.playHints(hints, seed: UInt64(UserDefaults.standard.integer(forKey: "HintSeed")))
             }
         }
+        // -DealTimes <n> deals n times, a second apart, to see the cards turned over off the deck
+        let deals = UserDefaults.standard.integer(forKey: "DealTimes")
+        if deals > 0 && self.doInitTable {
+            for i in 1...deals {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2 + Double(i)) {
+                    self.tapDeck()
+                    self.finishTurn()
+                }
+            }
+        }
         // -SpreadDeal YES shows Suze's deal spread out, as a tap on it does
         if UserDefaults.standard.bool(forKey: "SpreadDeal") && self.doInitTable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -736,8 +746,11 @@ class ViewController: UIViewController {
         }
         for (card, start, end) in moved {
             let superview = card.view.superview!
-            // Keep the moving card above the stacks it passes over
-            self.view.bringSubviewToFront(superview)
+            // Keep the moving card above the stacks it passes over, but for the deck's cards settling into its thinner
+            // layers, which would otherwise come over the cards just dealt off it
+            if !(superview === self.deck?.view && superview.bounds.contains(CGPoint(x: start.midX, y: start.midY))) {
+                self.view.bringSubviewToFront(superview)
+            }
             card.view.layer.removeAnimation(forKey: "position")
             card.view.layer.removeAnimation(forKey: "bounds")
             card.view.frame = start
@@ -750,6 +763,54 @@ class ViewController: UIViewController {
     }
     
     static let passageStepDuration: TimeInterval = 0.15
+
+    // How long a card dealt off the deck, or turned back into it, takes to slide and turn over
+    static let dealDuration: TimeInterval = 0.3
+
+    // The cards in the deck, and what every card shows, before a deal (see turnOverDealtCards)
+    func deckBeforeDeal() -> (deck: Set<Card>, images: [Card: UIImage?]) {
+        let cards = self.viewTagToCard.values.compactMap { $0 }
+        return (Set(self.deck?.cards ?? []), Dictionary(uniqueKeysWithValues: cards.map { ($0, $0.view.image) }))
+    }
+
+    // Turns over the cards a deal took off the deck, which leave it as a face-down packet, and those turned back into it
+    func turnOverDealtCards(since before: (deck: Set<Card>, images: [Card: UIImage?])) {
+        let now = Set(self.deck?.cards ?? [])
+        let dealt = before.deck.subtracting(now).map { (card: $0, from: Optional(Card.backImage)) }
+        let returned = now.subtracting(before.deck).map { (card: $0, from: before.images[$0] ?? nil) }
+        self.turnOver(dealt + returned)
+    }
+
+    // Turns over each card that came off the deck, or went back into it, as it slides there, from what it showed (its
+    // back, or its face) to what it shows now, about its upright middle, as a card is turned over by hand
+    func turnOver(_ cards: [(card: Card, from: UIImage?)], duration: TimeInterval = ViewController.dealDuration) {
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            return
+        }
+        var perspective = CATransform3DIdentity
+        perspective.m34 = -1 / 600
+        let turned = { (angle: CGFloat) in NSValue(caTransform3D: CATransform3DRotate(perspective, angle, 0, 1, 0)) }
+        for (card, from) in cards {
+            let to = card.view.image
+            guard from !== to else {
+                continue
+            }
+            card.view.image = from
+            // Edge on halfway, when the other side comes round
+            let turn = CAKeyframeAnimation(keyPath: "transform")
+            turn.values   = [turned(0), turned(-.pi / 2), turned(.pi / 2), turned(0)]
+            turn.keyTimes = [0, 0.5, 0.5, 1]
+            turn.timingFunctions = [CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
+            turn.duration = duration
+            card.view.layer.add(turn, forKey: "turn")
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration / 2) {
+                // Unless a later move has given it another image meanwhile
+                if card.view.image === from {
+                    card.view.image = to
+                }
+            }
+        }
+    }
 
     // Lays out the table, then puts the cards of a FreeCell run back in its column at once, if it was dropped
     // elsewhere, and slides them through tables, the ones the run passes through as it goes a card at a time (see
@@ -1338,15 +1399,17 @@ class ViewController: UIViewController {
         }
         self.recordTurn()
         let frames = self.cardFrames()
+        let before = self.deckBeforeDeal()
         let shown  = self.deal?.cards.last
         defer {
-            self.layOutAndSlide(from: frames)
+            self.layOutAndSlide(from: frames, duration: ViewController.dealDuration)
+            self.turnOverDealtCards(since: before)
             // The card on top of the deal fades to blank while the new cards slide over it, rather than going blank
             // before they're on their way or still showing its rank once they've landed
             if let shown = shown, shown !== self.deal?.cards.last, self.viewTagToStack[shown.view.tag] ?? nil === self.deal,
                !UIAccessibility.isReduceMotionEnabled {
                 shown.view.image = shown.faceImage
-                UIView.transition(with: shown.view, duration: ViewController.slideDuration,
+                UIView.transition(with: shown.view, duration: ViewController.dealDuration,
                                   options: [.transitionCrossDissolve, .curveEaseOut, .allowUserInteraction]) {
                     shown.view.image = Card.blankFaceImage
                 }

@@ -152,6 +152,24 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(deal.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
     }
 
+    func testDealtCardsPassOverTheDeckAndTurnOver() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        vc.redrawTable()
+        vc.tapDeck()
+        vc.finishTurn()
+        // The deck settling into its thinner layers stays under the cards just dealt off it
+        let subviews = vc.view.subviews
+        XCTAssertGreaterThan(subviews.firstIndex(of: vc.deal!.view)!, subviews.firstIndex(of: vc.deck!.view)!)
+        // Each is turned over on its way, from its back, unless Reduce Motion is on
+        if !UIAccessibility.isReduceMotionEnabled {
+            XCTAssertTrue(vc.deal!.cards.allSatisfy { $0.view.layer.animation(forKey: "turn") != nil })
+            XCTAssertTrue(vc.deal!.cards.allSatisfy { $0.view.image === Card.backImage })
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: ViewController.dealDuration))
+        }
+        XCTAssertTrue(vc.deal!.cards.last!.view.image === vc.deal!.cards.last!.faceImage)
+        XCTAssertTrue(vc.deal!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+    }
+
     func testTheDeckLooksAsThickAsItIs() {
         vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         let deck = vc.deck!
@@ -1455,7 +1473,7 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(landedOn.view.image === Card.blankFaceImage)
         let fade = try XCTUnwrap(landedOn.view.layer.animationKeys()?.compactMap { landedOn.view.layer.animation(forKey: $0) }
             .first { $0 is CATransition }, "fades rather than switching")
-        XCTAssertEqual(fade.duration, ViewController.slideDuration, accuracy: 0.01)
+        XCTAssertEqual(fade.duration, ViewController.dealDuration, accuracy: 0.01)
     }
 
     func testDealingAgainFinishesTheLastDealsSlide() throws {

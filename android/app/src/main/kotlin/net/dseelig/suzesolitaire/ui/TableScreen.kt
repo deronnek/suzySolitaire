@@ -1,5 +1,7 @@
 package net.dseelig.suzesolitaire.ui
 
+import android.animation.ValueAnimator
+
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -7,6 +9,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.BasicText
@@ -73,6 +76,8 @@ import kotlin.math.roundToInt
 
 // How long cards take to slide to a new place, as on iOS
 const val SLIDE_MS = 200
+// How long a card dealt off the deck, or turned back into it, takes to slide and turn over, as on iOS
+const val DEAL_MS = 300
 // How long each card takes to go up as a won game finishes itself or by Auto Moves, as on iOS
 const val FINISH_SLIDE_MS = 450L
 // How long each card of a FreeCell run takes to go from place to place as the run passes through the free cells, as on iOS
@@ -211,6 +216,21 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
     for (p in placed) key(p.card.id) {
         val target = Offset(p.box.left, p.box.top)
         val anim = remember { Animatable(target, Offset.VectorConverter) }
+        // A card dealt off the deck, or turned back into it, turns over as it goes, about its upright middle, as a card is
+        // turned over by hand: from 180 degrees, showing the side it showed before, to 0
+        val inDeck = p.spot.pile == Pile.Deck
+        var wasInDeck by remember { mutableStateOf(inDeck) }
+        val dealt = inDeck != wasInDeck
+        val turn = remember { Animatable(0f) }
+        LaunchedEffect(inDeck) {
+            if (inDeck != wasInDeck) {
+                wasInDeck = inDeck
+                if (!resized && ValueAnimator.areAnimatorsEnabled()) {
+                    turn.snapTo(180f)
+                    turn.animateTo(0f, tween(DEAL_MS, easing = FastOutSlowInEasing))
+                }
+            }
+        }
         LaunchedEffect(p.card, target) {
             if (resized) {
                 anim.snapTo(target)
@@ -235,17 +255,24 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
                 else {
                     release[p.card]?.let { carried -> launch { settle(release, p.card, carried) } }
                     anim.animateTo(target, if ((vm.finishing || vm.autoMoving) && p.spot.pile == Pile.Upper && p.card !in release) tween(FINISH_SLIDE_MS.toInt(), easing = FastOutSlowInEasing)
-                                           else tween(SLIDE_MS, easing = LinearOutSlowInEasing))
+                                           else tween(if (dealt) DEAL_MS else SLIDE_MS, easing = LinearOutSlowInEasing))
                 }
             }
         }
         val dragging = p.card in draggedCards
         val offset = if (dragging) drag!!.offset else release[p.card]?.value ?: Offset.Zero
-        // Covered cards fade to blank as the cards dealt over them slide in
-        val blank by animateFloatAsState(if (p.covered) 1f else 0f, tween(SLIDE_MS, easing = FastOutSlowInEasing), label = "blank")
+        // Covered cards fade to blank as the cards dealt over them slide in.  The deck's next card shows its back as soon
+        // as the one over it is taken.
+        val blank by animateFloatAsState(if (p.covered) 1f else 0f, if (inDeck) snap() else tween(SLIDE_MS, easing = FastOutSlowInEasing), label = "blank")
         val faceArt = faces
+        // Until it's edge on, a card being turned over shows the side it showed before: its back as it leaves the deck,
+        // its face as it goes back
+        // (from the moment it's dealt, before the turn gets going)
+        val turned = if (dealt) 180f else turn.value
+        val before = turned > 90f
         val image = when {
             faceArt == null -> null
+            before -> if (inDeck) faceArt.faces[p.card.face] else faceArt.back
             p.faceUp -> faceArt.faces[p.card.face]
             else -> faceArt.back
         }
@@ -253,8 +280,14 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
         Box(Modifier
             .offset { (anim.value + offset).let { IntOffset(it.x.dp.roundToPx(), it.y.dp.roundToPx()) } }
             .size(p.box.width.dp, p.box.height.dp)
-            .zIndex(if (dragging) 10_000f + p.index else if (anim.isRunning) 5_000f + p.z else p.z)
-            .graphicsLayer { rotationZ = shake }
+            // Moving cards pass over the rest, but for the deck's cards settling into its thinner layers, which would
+            // come over its top card
+            .zIndex(if (dragging) 10_000f + p.index else if (anim.isRunning && (!inDeck || turn.isRunning)) 5_000f + p.z else p.z)
+            .graphicsLayer {
+                rotationZ = shake
+                rotationY = if (before) 180f - turned else -turned
+                cameraDistance = 12 * this.density
+            }
             .then(if (p.shadowed || dragging) Modifier.dropShadow(corner, Shadow(radius = 3.dp, color = Color.Black.copy(alpha = 0.35f))) else Modifier)
             .clip(corner)
             .background(cardFaces.paper)
@@ -266,7 +299,7 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
             if (image != null) {
                 Image(image, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
             }
-            if (blank > 0f) {
+            if (blank > 0f && !(before && !inDeck)) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = blank }.background(cardFaces.paper))
             }
         }

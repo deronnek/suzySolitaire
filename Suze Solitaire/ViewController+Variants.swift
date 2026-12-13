@@ -223,6 +223,7 @@ extension ViewController {
         }
         self.recordTurn()
         let frames = self.cardFrames()
+        let before = self.deckBeforeDeal()
         self.show(table.dealt())
         self.deckTaps = 0
         self.lastMove = nil
@@ -230,7 +231,8 @@ extension ViewController {
         self.gameBeforeNewGame = nil
         self.activeCard = nil
         self.lastTouchDate = Date()
-        self.layOutAndSlide(from: frames)
+        self.layOutAndSlide(from: frames, duration: ViewController.dealDuration)
+        self.turnOverDealtCards(since: before)
     }
 
     // MARK: Laying out the other games
