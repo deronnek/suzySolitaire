@@ -159,14 +159,30 @@ final class Suze_SolitaireTests: XCTestCase {
         while !deck.cards.isEmpty {
             vc.redrawTable()
             // The top card sits at the top, the bottom one furthest down, and the stack takes them all in
-            XCTAssertEqual(deck.cards.last!.view.frame.minY, 0)
+            XCTAssertEqual(deck.cards.last!.view.frame.origin, .zero)
             XCTAssertEqual(deck.view.bounds.height, deck.cards[0].view.frame.maxY)
+            XCTAssertGreaterThanOrEqual(deck.view.bounds.width, deck.cards[0].view.frame.maxX)
             depths.append(deck.cards[0].view.frame.minY)
             vc.deal!.addCard(toadd: deck.getTopCard()!)
         }
         XCTAssertEqual(depths.last, 0, "A single card has no layers under it")
+        XCTAssertGreaterThan(depths.first!, depths[depths.count - 5], "34 cards look thicker than 4")
         XCTAssertGreaterThan(depths.first!, depths[depths.count - 9], "34 cards look thicker than 8")
         XCTAssertEqual(depths, depths.sorted(by: >))
+    }
+
+    func testTheFullDeckKeepsClearOfTheStacksBesideIt() {
+        // Phones and iPads, upright and on their side
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 874, height: 402), CGSize(width: 1032, height: 1376),
+                     CGSize(width: 1376, height: 1032)] {
+            vc.view.frame = CGRect(origin: .zero, size: size)
+            vc.redrawTable()
+            let deck = vc.deck!.view.frame
+            for stack in [vc.fub, vc.deal] + vc.cardStacks {
+                let frame = stack!.cards.isEmpty ? stack!.view.frame : stack!.view.convert(stack!.cards[0].view.frame, to: stack!.view.superview)
+                XCTAssertFalse(deck.intersects(frame), "The deck runs into the \(stack!.stackType) at \(size)")
+            }
+        }
     }
 
     func testEmptyStacksKeepCardSizedOutlines() {

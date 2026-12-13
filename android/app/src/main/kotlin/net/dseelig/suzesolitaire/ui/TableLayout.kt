@@ -206,8 +206,11 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
     // peeking out above its top.
     fun cardBox(spot: Spot, index: Int, count: Int, hidden: Int = 0): Box {
         val (x, y) = origin(spot)
+        if (spot.pile == Pile.Deck) {
+            val shift = deckLayer(index, count) * deckLayerStep
+            return Box(x + shift, y + shift, cardWidth, cardHeight)
+        }
         val offset = when (spot.pile) {
-            Pile.Deck -> deckLayer(index, count) * max(2f, cardHeight / 40f)
             Pile.Cell -> 0f
             Pile.Upper -> if (index > 0) slice(spot, count) else 0f
             else -> slice(spot, count, hidden).let { up -> min(index, hidden) * up * HIDDEN_SLICE + max(0, index - hidden) * up }
@@ -215,15 +218,20 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
         return Box(x, y + offset, cardWidth, cardHeight)
     }
 
-    // The deck looks as thick as it is: the cards under the top one show at its foot in up to four layers, one for every
-    // eight cards or so.  Which layer card index of count is in, 0 for the top card's, as the iOS app's deck has them.
+    // The deck looks as thick as it is: the cards under the top one show below it and as far to its right, in up to eight
+    // layers, one for every four cards or so.  Which layer card index of count is in, 0 for the top card's, as the iOS
+    // app's deck has them.
     private fun deckLayer(index: Int, count: Int): Int {
         if (count < 2) {
             return 0
         }
-        val layers = min(4, (count + 7) / 8)
+        val layers = min(8, (count + 3) / 4)
         return (count - 1 - index) * layers / (count - 1)
     }
+
+    // How far apart the deck's layers are, down and right: a point, or more for bigger cards, which keeps the deck clear
+    // of the stacks beside it
+    private val deckLayerStep get() = max(1f, cardWidth / 100f)
 
     // The whole area a stack covers, for finding where a card is dropped.  The deck's bottom card is the one furthest
     // down.
@@ -231,7 +239,8 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
         val first = cardBox(spot, 0, count, hidden)
         val last = cardBox(spot, max(0, count - 1), count, hidden)
         val top = min(first.top, last.top)
-        return Box(first.left, top, cardWidth, max(first.bottom, last.bottom) - top)
+        val left = min(first.left, last.left)
+        return Box(left, top, max(first.right, last.right) - left, max(first.bottom, last.bottom) - top)
     }
 
     // Where card index of count goes when Suze's deal is spread out to see every card in it: down from the deal's spot

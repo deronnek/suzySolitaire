@@ -150,25 +150,43 @@ class CardStack: NSObject {
         if self.stackType == .suitstack || self.stackType == .cardstack {
             self.baseSliceHeight = compact ? Int(Double(cardHeight)/2.5) : 30
         }
-        // The deck's layers (see offset)
-        if self.stackType == .deck {
-            self.baseSliceHeight = max(2, cardHeight / 40)
-        }
+        // The deck's layers (see deckShift)
+        self.deckLayerStep = max(1, CGFloat(width) / 100)
         self.cardSliceHeight = self.baseSliceHeight
         if let maxHeight = maxHeight, self.cards.count > 1, !self.squared, self.stackType == .cardstack || self.stackType == .fub || self.stackType == .deal {
             // Each face-down card takes a fraction of a face-up one's room
             let steps = Double(self.cards.count - 1 - self.hidden) + Double(self.hidden) * CardStack.hiddenSliceFraction
             self.cardSliceHeight = max(2, min(self.baseSliceHeight, Int(Double(maxHeight - cardHeight) / steps)))
         }
-        // An empty stack still gets a full card-sized outline.  The deck's bottom card is the one furthest down.
+        // An empty stack still gets a full card-sized outline.  The deck's bottom card is the one furthest down and right.
         rect.size.height = CGFloat(cardHeight + self.offset(self.stackType == .deck ? 0 : max(self.cards.count - 1, 0)))
+        if self.stackType == .deck {
+            rect.size.width += ceil(self.deckShift(0).x)
+        }
         self.view.frame = rect
         
         for i in 0..<self.cards.count {
-            self.cards[i].resize(point: CGPoint(x: 0, y: self.offset(i)), width: width, height: cardHeight)
+            let point = self.stackType == .deck ? self.deckShift(i) : CGPoint(x: 0, y: self.offset(i))
+            self.cards[i].resize(point: point, width: width, height: cardHeight)
             self.cards[i].savedCap = self.cardSliceHeight
         }
         self.updateShadows()
+    }
+
+    // How far apart the deck's layers are, down and right: a point, or more for bigger cards, which keeps the deck clear
+    // of the stacks beside it
+    var deckLayerStep: CGFloat = 1
+
+    // Where card i of the deck sits.  The deck looks as thick as it is: the cards under the top one show below it and as
+    // far to its right, in up to eight layers, one for every four cards or so.
+    func deckShift(_ i: Int) -> CGPoint {
+        let count = self.cards.count
+        guard count > 1, !self.squared else {
+            return .zero
+        }
+        let layers = min(8, (count + 3) / 4)
+        let layer  = CGFloat((count - 1 - i) * layers / (count - 1))
+        return CGPoint(x: layer * self.deckLayerStep, y: layer * self.deckLayerStep)
     }
 
     // How far down the stack card i sits: fanned, face-down cards closer, in an upper stack with the card under the top
@@ -184,14 +202,7 @@ class CardStack: NSObject {
             case .suitstack:
                 return i > 0 ? self.cardSliceHeight : 0
             case .deck:
-                // The deck looks as thick as it is: the cards under the top one show at its foot in up to four layers, one
-                // for every eight cards or so
-                let count = self.cards.count
-                guard count > 1 else {
-                    return 0
-                }
-                let layers = min(4, (count + 7) / 8)
-                return (count - 1 - i) * layers / (count - 1) * self.cardSliceHeight
+                return Int(ceil(self.deckShift(i).y))
             case .cell:
                 return 0
         }
