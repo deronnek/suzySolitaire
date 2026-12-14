@@ -100,13 +100,13 @@ class TableLayoutTest {
                 val slice = racer.slice(spot, 12)
                 assertTrue("$name: $spot $slice", slice > 0f && slice <= racer.cardHeight * bareTop)
             }
-            // They show their faces, but the deck's cards still show their paper edges
+            // They keep their faces, but the deck's cards still show their paper edges
             val placed = Placement.place(table, racer)
             assertTrue(name, placed.filter { it.spot == Spot.Blind }.none { it.covered })
             assertEquals(name, 33, placed.count { it.spot == Spot.Deck && it.covered })
-            // Other faces fan them as before, showing their faces too
+            // Other faces fan them as before, blank
             assertEquals(name, TableLayout.FANNED_SLICE, TableLayout(t.width, t.height, t.insets).slice(Spot.Blind, 12), 0f)
-            assertTrue(name, Placement.place(table, TableLayout(t.width, t.height, t.insets)).filter { it.spot == Spot.Blind }.none { it.covered })
+            assertTrue(name, Placement.place(table, TableLayout(t.width, t.height, t.insets)).filter { it.spot == Spot.Blind }.dropLast(1).all { it.covered })
         }
     }
 

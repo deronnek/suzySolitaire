@@ -88,8 +88,8 @@ enum CardFaces: String, CaseIterable {
     }
 
     // For faces with nothing printed along their top margin, how far down it goes, as a fraction of the card's height:
-    // the covered cards of the blind and deal sit closer than this, so only their bare paper shows.  Café Racer's ink
-    // starts 8 of the card's 242.67 units down (its queens).
+    // the covered cards of the blind and deal sit closer than this, so only their bare paper shows, and they keep their
+    // faces rather than showing blank ones.  Café Racer's ink starts 8 of the card's 242.67 units down (its queens).
     var bareTop: CGFloat? {
         self == .racer ? 8 / 242.6669922 : nil
     }
@@ -140,7 +140,8 @@ class Card: NSObject {
     // The outline of the deck's top card, over its layers, lighter than the other cards'
     static let deckTopOutlineColor = UIColor.black.withAlphaComponent(0.35)
 
-    // A plain face, the bare paper edges the deck's cards under its top one show, one for each set of faces' corners
+    // A plain face, shown on covered cards in the blind and deal so their fanned edges don't give away rank or suit, one
+    // for each set of faces' corners
     static var blankFaceImage: UIImage {
         if let image = Card.blankFaces[Card.faces] {
             return image

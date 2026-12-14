@@ -270,8 +270,9 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
         }
         val dragging = p.card in draggedCards
         val offset = if (dragging) drag!!.offset else release[p.card]?.value ?: Offset.Zero
-        // The deck's cards under its top one show their bare paper edges
-        val blank by animateFloatAsState(if (p.covered) 1f else 0f, snap(), label = "blank")
+        // A card covered by cards dealt over it keeps its face until they've landed on it, as a card does, then goes
+        // blank.  A card uncovered, such as the deck's next card when the one over it is taken, shows at once.
+        val blank by animateFloatAsState(if (p.covered) 1f else 0f, snap(if (p.covered && !inDeck) DEAL_MS else 0), label = "blank")
         // A card that stays put while cards slide over it, such as the deal's top card as more are dealt onto it, keeps
         // the shadow it cast until they land, blending out over the end of their slide so it's gone the moment they're
         // down.  A shadow that appears, as a card is uncovered, shows at once, as the card leaving lets the light in.

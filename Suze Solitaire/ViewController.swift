@@ -775,8 +775,9 @@ class ViewController: UIViewController {
             }
             card.view.layer.removeAnimation(forKey: "position")
             card.view.layer.removeAnimation(forKey: "bounds")
-            // A card moved again, as by Undo, stops turning over, and casts its shadow as it does now
+            // A card moved again, as by Undo, stops turning over or showing what it showed, and casts its shadow as it does now
             card.view.layer.removeAnimation(forKey: "turn")
+            card.view.layer.removeAnimation(forKey: "covering")
             card.view.layer.removeAnimation(forKey: "shadow")
             card.view.frame = start
             self.slideTargets[card.view.tag] = end
@@ -1500,9 +1501,16 @@ class ViewController: UIViewController {
         self.recordTurn()
         let frames = self.cardFrames()
         let before = self.deckBeforeDeal()
+        let shown  = self.deal?.cards.last
         defer {
             self.layOutAndSlide(from: frames, duration: ViewController.dealDuration)
             self.turnOverDealtCards(since: before)
+            // The card on top of the deal keeps its face while the new cards slide over it, as a card does, going
+            // blank once they've landed on it
+            if let shown = shown, shown !== self.deal?.cards.last, self.viewTagToStack[shown.view.tag] ?? nil === self.deal,
+               !UIAccessibility.isReduceMotionEnabled {
+                shown.view.layer.add(self.holding(shown.faceImage, for: ViewController.dealDuration), forKey: "covering")
+            }
         }
         if self.deck!.cards.isEmpty {
             // tapped empty deck
