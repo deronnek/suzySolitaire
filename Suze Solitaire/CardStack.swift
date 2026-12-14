@@ -163,8 +163,18 @@ class CardStack: NSObject {
         // An empty stack still gets a full card-sized outline.  The deck's bottom card is the one furthest down and right.
         rect.size.height = CGFloat(cardHeight + self.offset(self.stackType == .deck ? 0 : max(self.cards.count - 1, 0)))
         if self.stackType == .deck {
-            rect.size.width  += self.deckShift(0).x
-            rect.size.height = CGFloat(cardHeight) + self.deckShift(0).y
+            // The deck sits on its spot, as on a table: its bottom card on the outline, the rest stacked up and to the
+            // left of it
+            let depth = self.deckShift(0)
+            rect.origin.x -= depth.x
+            rect.origin.y -= depth.y
+            rect.size.width  += depth.x
+            rect.size.height = CGFloat(cardHeight) + depth.y
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.outline.frame       = bounds.offsetBy(dx: depth.x, dy: depth.y)
+            self.outlineStroke.frame = bounds
+            CATransaction.commit()
         }
         self.view.frame = rect
         

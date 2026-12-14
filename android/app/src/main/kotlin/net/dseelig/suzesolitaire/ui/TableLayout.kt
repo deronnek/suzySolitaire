@@ -211,7 +211,9 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
     fun cardBox(spot: Spot, index: Int, count: Int, hidden: Int = 0): Box {
         val (x, y) = origin(spot)
         if (spot.pile == Pile.Deck) {
-            val shift = deckShift(index, count)
+            // The deck sits on its spot, as on a table: its bottom card on the outline, the rest stacked up and to the
+            // left of it
+            val shift = deckShift(index, count) - deckShift(0, count)
             return Box(x + shift, y + shift, cardWidth, cardHeight)
         }
         val offset = when (spot.pile) {

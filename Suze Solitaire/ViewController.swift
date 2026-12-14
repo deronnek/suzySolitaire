@@ -803,10 +803,17 @@ class ViewController: UIViewController {
             turn.timingFunctions = [CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
             turn.duration = duration
             card.view.layer.add(turn, forKey: "turn")
+            // Held up off the table as it turns, so the side turning away doesn't go under the cards beside it
+            card.view.layer.zPosition = card.view.bounds.width
             DispatchQueue.main.asyncAfter(deadline: .now() + duration / 2) {
                 // Unless a later move has given it another image meanwhile
                 if card.view.image === from {
                     card.view.image = to
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+                if card.view.layer.animation(forKey: "turn") == nil {
+                    card.view.layer.zPosition = 0
                 }
             }
         }

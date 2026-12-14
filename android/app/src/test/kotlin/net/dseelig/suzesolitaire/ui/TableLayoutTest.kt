@@ -54,7 +54,8 @@ class TableLayoutTest {
             assertTrue("$density: $depths", depths.zipWithNext().all { (a, b) -> a > b })
             assertTrue("$density: on whole pixels", depths.all { abs(it * density - (it * density).roundToInt()) < 0.001f })
             // The cards' edges show every other pixel down from the top card's, the bottom card's anywhere below
-            val edges = (1 until 34).map { (t.cardBox(Spot.Deck, it, 34).top - t.outline(Spot.Deck).top) * density }.map { it.roundToInt() }.toSet().sorted()
+            val top = t.cardBox(Spot.Deck, 33, 34).top
+            val edges = (1 until 34).map { (t.cardBox(Spot.Deck, it, 34).top - top) * density }.map { it.roundToInt() }.toSet().sorted()
             assertEquals("$density", (0 until edges.size).map { it * 2 }, edges)
         }
     }
@@ -63,14 +64,15 @@ class TableLayoutTest {
     fun theDeckLooksAsThickAsItIs() {
         for ((name, t) in windows) {
             val depth = { count: Int -> t.cardBox(Spot.Deck, 0, count).top - t.cardBox(Spot.Deck, count - 1, count).top }
-            assertEquals("$name: the top card sits on the deck's spot", t.outline(Spot.Deck), t.cardBox(Spot.Deck, 33, 34))
+            assertEquals("$name: the bottom card sits on the deck's spot", t.outline(Spot.Deck), t.cardBox(Spot.Deck, 0, 34))
             assertEquals("$name: one card has no layers", 0f, depth(1))
             assertTrue("$name: 34 cards look thicker than 8", depth(34) > depth(8) && depth(8) > 0f)
-            assertTrue("$name: it doesn't grow past six layers", depth(50) == depth(34))
-            val bottom = t.cardBox(Spot.Deck, 0, 34)
-            assertEquals("$name: the layers go as far right as down", depth(34), bottom.left - t.outline(Spot.Deck).left, 0.01f)
-            assertEquals("$name: the stack takes in its bottom card", bottom.bottom, t.stackBox(Spot.Deck, 34).bottom)
-            assertEquals("$name: the stack takes in its bottom card", bottom.right, t.stackBox(Spot.Deck, 34).right)
+            assertTrue("$name: it doesn't grow past a full deck", depth(50) == depth(34))
+            val top = t.cardBox(Spot.Deck, 33, 34)
+            assertEquals("$name: the layers go as far left as up", depth(34), t.outline(Spot.Deck).left - top.left, 0.01f)
+            assertEquals("$name: the stack takes in its top card", top.top, t.stackBox(Spot.Deck, 34).top)
+            assertEquals("$name: the stack takes in its top card", top.left, t.stackBox(Spot.Deck, 34).left)
+            assertTrue("$name: the full deck stays on screen", top.left >= 0f && top.top >= 0f)
             for (spot in listOf(Spot.Blind, Spot.Deal) + (0 until 4).map { Spot.lower(it) }) {
                 assertFalse("$name: the full deck runs into $spot", t.stackBox(Spot.Deck, 34).intersects(t.outline(spot)))
             }

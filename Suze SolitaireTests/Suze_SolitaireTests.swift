@@ -181,6 +181,8 @@ final class Suze_SolitaireTests: XCTestCase {
             XCTAssertEqual(deck.view.bounds.height, deck.cards[0].view.frame.maxY, accuracy: 0.001)
             XCTAssertEqual(deck.view.bounds.width, deck.cards[0].view.frame.maxX, accuracy: 0.001)
             depths.append(deck.cards[0].view.frame.minY)
+            // Its bottom card sits on its spot's outline
+            XCTAssertEqual(deck.view.convert(deck.cards[0].view.frame, to: vc.view), deck.view.convert(deck.outline.frame, to: vc.view))
             // Only the top card's back shows; under it are the cards' bare paper edges, the ones between the top and
             // bottom cards outlined faintly
             XCTAssertTrue(deck.cards.last!.view.image === Card.backImage)
