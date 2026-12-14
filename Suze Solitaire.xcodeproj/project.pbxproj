@@ -30,6 +30,7 @@
 		0B1A2B601CD297C6008C7B87 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B1A2B5F1CD297C6008C7B87 /* ViewController.swift */; };
 		0B53A8DA1C6CE93D008C7B87 /* Card.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B53A8D91C6CE93D008C7B87 /* Card.swift */; };
 		0B53A8DC1C6CF8A7008C7B87 /* CardStack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B53A8DB1C6CF8A7008C7B87 /* CardStack.swift */; };
+		C0FE5EEB2EA1000000000001 /* CoveringSweep.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FE5EEB2EA1000000000002 /* CoveringSweep.swift */; };
 		0B5BD93B1CB6BB79008C7B87 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B5BD93A1CB6BB79008C7B87 /* AppDelegate.swift */; };
 		0BAA5E1A2E9C000000000007 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0BAA5E1A2E9C000000000006 /* PrivacyInfo.xcprivacy */; };
 		0B6DB2691C21B7AE008C7B87 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0B6DB2681C21B7AE008C7B87 /* Assets.xcassets */; };
@@ -80,6 +81,7 @@
 		0B1A2B5F1CD297C6008C7B87 /* ViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		0B53A8D91C6CE93D008C7B87 /* Card.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Card.swift; sourceTree = "<group>"; };
 		0B53A8DB1C6CF8A7008C7B87 /* CardStack.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CardStack.swift; sourceTree = "<group>"; };
+		C0FE5EEB2EA1000000000002 /* CoveringSweep.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CoveringSweep.swift; sourceTree = "<group>"; };
 		0B5BD93A1CB6BB79008C7B87 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		0BAA5E1A2E9C000000000006 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0B6DB2681C21B7AE008C7B87 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -182,6 +184,7 @@
 				0B5BD93A1CB6BB79008C7B87 /* AppDelegate.swift */,
 				0B53A8D91C6CE93D008C7B87 /* Card.swift */,
 				0B53A8DB1C6CF8A7008C7B87 /* CardStack.swift */,
+				C0FE5EEB2EA1000000000002 /* CoveringSweep.swift */,
 				0B825557175B7C310064579C /* Supporting Files */,
 			);
 			path = "Suze Solitaire";
@@ -342,6 +345,7 @@
 				0BAA5E1A2E9C000000000005 /* ViewController+Menu.swift in Sources */,
 				0BAA5E1A2E9C000000000003 /* HowToPlayViewController.swift in Sources */,
 				0B53A8DC1C6CF8A7008C7B87 /* CardStack.swift in Sources */,
+				C0FE5EEB2EA1000000000001 /* CoveringSweep.swift in Sources */,
 				0B5BD93B1CB6BB79008C7B87 /* AppDelegate.swift in Sources */,
 				0B53A8DA1C6CE93D008C7B87 /* Card.swift in Sources */,
 			);

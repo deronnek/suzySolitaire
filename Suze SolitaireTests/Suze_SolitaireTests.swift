@@ -1567,12 +1567,29 @@ final class Suze_SolitaireTests: XCTestCase {
         // The card the new ones land on keeps its face, and the shadow it cast, until they're down, then goes blank,
         // blending into its new shadow over the end of their slide
         let landedOn = try XCTUnwrap(vc.deal!.cards.last)
+        // Turned over by now
+        landedOn.view.layer.removeAnimation(forKey: "turn")
         let cast = (opacity: landedOn.view.layer.shadowOpacity, path: landedOn.view.layer.shadowPath)
         XCTAssertEqual(cast.opacity, Card.shadowOpacity)
         vc.tapDeck()
         XCTAssertTrue(landedOn.view.image === Card.blankFaceImage)
         let covering = try XCTUnwrap(landedOn.view.layer.animation(forKey: "covering"))
         XCTAssertEqual(covering.duration, ViewController.dealDuration, accuracy: 0.01)
+        // Over its face, it goes blank only where they've passed, which, before they've shown anywhere, is nowhere
+        let sweep = try XCTUnwrap(vc.coverings[landedOn.view.tag])
+        XCTAssertTrue(sweep.overlay.superlayer === landedOn.view.layer)
+        XCTAssertTrue(sweep.overlay.contents as! CGImage === Card.blankFaceImage.cgImage)
+        XCTAssertTrue(try XCTUnwrap(sweep.mask.path).isEmpty)
+        // A card passing down over its top blanks all it's passed over, even once it's gone by
+        let card = CGRect(x: 0, y: 0, width: 10, height: 14)
+        let swept = CoveringSweep.hull([card.offsetBy(dx: 0, dy: -20), card.offsetBy(dx: 0, dy: 3)].flatMap {
+            [CGPoint(x: $0.minX, y: $0.minY), CGPoint(x: $0.maxX, y: $0.minY), CGPoint(x: $0.maxX, y: $0.maxY), CGPoint(x: $0.minX, y: $0.maxY)]
+        })
+        let path = CGMutablePath()
+        path.addLines(between: swept)
+        path.closeSubpath()
+        XCTAssertTrue(path.contains(CGPoint(x: 5, y: 1)))
+        XCTAssertFalse(path.contains(CGPoint(x: 5, y: 18)))
         let shadow = try XCTUnwrap(landedOn.view.layer.animation(forKey: "shadow") as? CAAnimationGroup)
         XCTAssertEqual(shadow.duration, ViewController.dealDuration, accuracy: 0.01)
         let parts = try XCTUnwrap(shadow.animations as? [CAKeyframeAnimation])
@@ -1590,6 +1607,8 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(vc.deal!.cards.last === landedOn)
         XCTAssertNil(landedOn.view.layer.animation(forKey: "shadow"))
         XCTAssertTrue(landedOn.view.image === landedOn.faceImage)
+        XCTAssertNil(sweep.overlay.superlayer, "nothing blank over the face it shows again")
+        XCTAssertNil(vc.coverings[landedOn.view.tag])
     }
 
     // Deals, recycles and undoes at random, often faster than the cards can get where they're going, then checks that

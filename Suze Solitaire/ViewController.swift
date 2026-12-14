@@ -154,6 +154,8 @@ class ViewController: UIViewController {
     var dealClosedAt: Date? = nil
     // Every card's shadow when cardFrames last took their frames, before a move (see layOutAndSlide)
     var shadowsBefore: [Int: (opacity: Float, path: CGPath?)]? = nil
+    // The cards being covered by cards dealt over them, by view tag, going blank where those have passed (see CoveringSweep)
+    var coverings = [Int: CoveringSweep]()
     // When the current touch went down, and whether it has strayed from where it did; only a quick touch that stays put
     // is a tap that spreads out the deal (see lastTouchWasTap)
     var touchStartDate: Date? = nil
@@ -752,6 +754,11 @@ class ViewController: UIViewController {
         let shadows = self.shadowsBefore ?? self.shownShadows()
         self.shadowsBefore = nil
         self.redrawTable()
+        // A card uncovered again, as by Undo before the cards dealt over it land, shows its face again at once
+        for (tag, sweep) in self.coverings where self.viewTagToStack[tag]??.cards.last === sweep.card {
+            sweep.card.view.layer.removeAnimation(forKey: "covering")
+            self.coverings.removeValue(forKey: tag)?.stop()
+        }
         if UIAccessibility.isReduceMotionEnabled {
             return
         }
@@ -778,6 +785,7 @@ class ViewController: UIViewController {
             // A card moved again, as by Undo, stops turning over or showing what it showed, and casts its shadow as it does now
             card.view.layer.removeAnimation(forKey: "turn")
             card.view.layer.removeAnimation(forKey: "covering")
+            self.coverings.removeValue(forKey: card.view.tag)?.stop()
             card.view.layer.removeAnimation(forKey: "shadow")
             card.view.frame = start
             self.slideTargets[card.view.tag] = end
@@ -1506,10 +1514,25 @@ class ViewController: UIViewController {
             self.layOutAndSlide(from: frames, duration: ViewController.dealDuration)
             self.turnOverDealtCards(since: before)
             // The card on top of the deal keeps its face while the new cards slide over it, as a card does, going
-            // blank once they've landed on it
+            // blank where they pass over it, so what peeks out from under them is blank by the time they land
             if let shown = shown, shown !== self.deal?.cards.last, self.viewTagToStack[shown.view.tag] ?? nil === self.deal,
                !UIAccessibility.isReduceMotionEnabled {
-                shown.view.layer.add(self.holding(shown.faceImage, for: ViewController.dealDuration), forKey: "covering")
+                let hold = self.holding(shown.faceImage, for: ViewController.dealDuration)
+                self.coverings.removeValue(forKey: shown.view.tag)?.stop()
+                // One still turning over itself, dealt a moment ago, just keeps its face until they land
+                if shown.view.layer.animation(forKey: "turn") == nil {
+                    let deal   = self.deal!.cards
+                    let movers = deal.firstIndex(of: shown).map { Array(deal[($0 + 1)...]) } ?? []
+                    let sweep  = CoveringSweep(card: shown, movers: movers, duration: ViewController.dealDuration)
+                    sweep.done = { [weak self] in
+                        if self?.coverings[shown.view.tag] === sweep {
+                            self?.coverings.removeValue(forKey: shown.view.tag)
+                        }
+                    }
+                    self.coverings[shown.view.tag] = sweep
+                    hold.delegate = sweep
+                }
+                shown.view.layer.add(hold, forKey: "covering")
             }
         }
         if self.deck!.cards.isEmpty {

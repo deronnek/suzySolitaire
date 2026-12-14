@@ -1,9 +1,10 @@
 package net.dseelig.suzesolitaire.ui
 
 import android.animation.ValueAnimator
-
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
@@ -12,7 +13,6 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -41,9 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -57,10 +60,13 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -70,9 +76,6 @@ import net.dseelig.suzesolitaire.game.Card
 import net.dseelig.suzesolitaire.game.Pile
 import net.dseelig.suzesolitaire.game.Spot
 import net.dseelig.suzesolitaire.game.Variant
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 // How long cards take to slide to a new place, as on iOS
 const val SLIDE_MS = 200
@@ -221,16 +224,21 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
     val draggedCards = drag?.let { d -> game.table.cards(d.from).drop(d.index).toSet() }.orEmpty()
     val selected = vm.selection?.let { (spot, index) -> game.table.cards(spot).drop(index).toSet() }.orEmpty()
 
+    // Each card's slide and turn, so a card covered by cards dealt over it can see where they are (see Covering)
+    val anims = remember { HashMap<Card, Animatable<Offset, AnimationVector2D>>() }
+    val turns = remember { HashMap<Card, Animatable<Float, AnimationVector1D>>() }
     // Keyed by card, so each card keeps its slide as it moves between stacks
     for (p in placed) key(p.card.id) {
         val target = Offset(p.box.left, p.box.top)
         val anim = remember { Animatable(target, Offset.VectorConverter) }
+        anims[p.card] = anim
         // A card dealt off the deck, or turned back into it, turns over as it goes, about its upright middle, as a card is
         // turned over by hand: from 180 degrees, showing the side it showed before, to 0
         val inDeck = p.spot.pile == Pile.Deck
         var wasInDeck by remember { mutableStateOf(inDeck) }
         val dealt = inDeck != wasInDeck
         val turn = remember { Animatable(0f) }
+        turns[p.card] = turn
         LaunchedEffect(inDeck) {
             if (inDeck != wasInDeck) {
                 wasInDeck = inDeck
@@ -270,9 +278,15 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
         }
         val dragging = p.card in draggedCards
         val offset = if (dragging) drag!!.offset else release[p.card]?.value ?: Offset.Zero
-        // A card covered by cards dealt over it keeps its face until they've landed on it, as a card does, then goes
-        // blank.  A card uncovered, such as the deck's next card when the one over it is taken, shows at once.
-        val blank by animateFloatAsState(if (p.covered) 1f else 0f, snap(if (p.covered && !inDeck) DEAL_MS else 0), label = "blank")
+        // The deck's cards under its top one show their bare paper edges.  One uncovered, as the one over it is taken,
+        // shows at once.
+        val blank by animateFloatAsState(if (p.covered && inDeck) 1f else 0f, snap(), label = "blank")
+        // A card covered by cards dealt over it keeps its face while they slide over it, as a card does, but goes blank
+        // where they've passed over it, as they pass, so what peeks out from under them is blank by the time they land
+        // (only one covered just now: one covered already stays blank as more cards come)
+        val cover = remember { Covering.State(p.covered) }
+        cover.update(p.covered)
+        val coveredBy = if (p.covered && !inDeck) placed.filter { it.spot == p.spot && it.index > p.index } else emptyList()
         // A card that stays put while cards slide over it, such as the deal's top card as more are dealt onto it, keeps
         // the shadow it cast until they land, blending out over the end of their slide so it's gone the moment they're
         // down.  A shadow that appears, as a card is uncovered, shows at once, as the card leaving lets the light in.
@@ -316,8 +330,20 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
                 Image(image, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
             }
             // Nor while it's turning: a card going back into the deck shows its face, then its back, until it lands
-            if (blank > 0f && !(if (inDeck) dealt || turn.isRunning else before)) {
+            if (blank > 0f && !(dealt || turn.isRunning)) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = blank }.background(cardFaces.paper))
+            }
+            if (coveredBy.isNotEmpty() && !before) {
+                Box(Modifier.fillMaxSize().drawBehind {
+                    val paper = cardFaces.paper
+                    if (!cover.whole && Covering.sweep(cover.swept, cover.from, anim.value + offset, coveredBy, anims, turns, this.density)) {
+                        clipPath(cover.swept) { drawRect(paper) }
+                    }
+                    else {
+                        cover.whole = true
+                        drawRect(paper)
+                    }
+                })
             }
         }
     }
