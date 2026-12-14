@@ -261,9 +261,9 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
         }
         val dragging = p.card in draggedCards
         val offset = if (dragging) drag!!.offset else release[p.card]?.value ?: Offset.Zero
-        // Covered cards fade to blank as the cards dealt over them slide in.  The deck's next card shows its back as soon
-        // as the one over it is taken.
-        val blank by animateFloatAsState(if (p.covered) 1f else 0f, if (inDeck) snap() else tween(SLIDE_MS, easing = FastOutSlowInEasing), label = "blank")
+        // A card covered by cards dealt over it keeps its face until they've landed on it, as a card does, then goes
+        // blank.  A card uncovered, such as the deck's next card when the one over it is taken, shows at once.
+        val blank by animateFloatAsState(if (p.covered) 1f else 0f, snap(if (p.covered && !inDeck) DEAL_MS else 0), label = "blank")
         val faceArt = faces
         // Until it's edge on, a card being turned over shows the side it showed before: its back as it leaves the deck,
         // its face as it goes back

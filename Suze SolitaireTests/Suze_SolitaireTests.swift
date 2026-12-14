@@ -160,11 +160,9 @@ final class Suze_SolitaireTests: XCTestCase {
         // The deck settling into its thinner layers stays under the cards just dealt off it
         let subviews = vc.view.subviews
         XCTAssertGreaterThan(subviews.firstIndex(of: vc.deal!.view)!, subviews.firstIndex(of: vc.deck!.view)!)
-        // Each is turned over on its way, from its back, unless Reduce Motion is on
+        // Each is turned over on its way, from its back, unless Reduce Motion is on, though it shows its new side already
         if !UIAccessibility.isReduceMotionEnabled {
             XCTAssertTrue(vc.deal!.cards.allSatisfy { $0.view.layer.animation(forKey: "turn") != nil })
-            XCTAssertTrue(vc.deal!.cards.allSatisfy { $0.view.image === Card.backImage })
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: ViewController.dealDuration))
         }
         XCTAssertTrue(vc.deal!.cards.last!.view.image === vc.deal!.cards.last!.faceImage)
         XCTAssertTrue(vc.deal!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
@@ -1469,13 +1467,90 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.finishTurn()
         XCTAssertNotNil(dealt.view.layer.animation(forKey: "position"), "laying out again without moving anything doesn't cut it short")
 
-        // The card the new ones land on fades to blank while they slide over it
+        // The card the new ones land on keeps its face while they slide over it, then goes blank
         let landedOn = try XCTUnwrap(vc.deal!.cards.last)
         vc.tapDeck()
         XCTAssertTrue(landedOn.view.image === Card.blankFaceImage)
-        let fade = try XCTUnwrap(landedOn.view.layer.animationKeys()?.compactMap { landedOn.view.layer.animation(forKey: $0) }
-            .first { $0 is CATransition }, "fades rather than switching")
-        XCTAssertEqual(fade.duration, ViewController.dealDuration, accuracy: 0.01)
+        let covering = try XCTUnwrap(landedOn.view.layer.animation(forKey: "covering"))
+        XCTAssertEqual(covering.duration, ViewController.dealDuration, accuracy: 0.01)
+    }
+
+    // Deals, recycles and undoes at random, often faster than the cards can get where they're going, then checks that
+    // once they've all settled every card is where the table puts it, looks as it should, and sits flat in order
+    func testDealingQuicklyLeavesEveryCardRight() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled)
+        self.executionTimeAllowance = 180
+        // In a window, so the slides and turns play out and finish
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = vc.navigationController
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for variant in [Variant.suze, .klondike, .spider] {
+            if variant != .suze {
+                switchTo(variant, suits: 2)
+            }
+            vc.view.frame = window.bounds
+            vc.redrawTable()
+            try self.dealQuickly(variant)
+        }
+    }
+
+    func dealQuickly(_ variant: Variant) throws {
+        var random = SeededGenerator(seed: 7)
+        for step in 0..<60 {
+            if Int.random(in: 0..<8, using: &random) == 0 && vc.canUndo {
+                vc.undoMove(self)
+            }
+            else {
+                vc.tapDeck()
+                vc.finishTurn()
+            }
+            // Sometimes long enough for a turn to finish, mostly not; the cards show what they should all along, and only
+            // their animations show them turning over
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: Double.random(in: 0.01...0.35, using: &random)))
+            try self.checkTable(after: "\(variant) step \(step)")
+            if step % 30 == 29 {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: ViewController.dealDuration + 0.3))
+                try self.checkSettledTable(after: "\(variant) step \(step)")
+            }
+        }
+    }
+
+    // Once the cards have settled: nothing's still moving, and every card is where laying out the table again puts it
+    func checkSettledTable(after: String) throws {
+        for card in vc.viewTagToCard.values.compactMap({ $0 }) {
+            XCTAssertNil(card.view.layer.animationKeys(), "\(after): \(card) is still moving")
+        }
+        let frames = vc.cardFrames()
+        vc.redrawTable()
+        XCTAssertEqual(vc.cardFrames(), frames, "\(after): cards out of place")
+        try self.checkTable(after: after)
+    }
+
+    // At any moment: every card flat on the table, each stack's cards its views, in order, and each card showing what
+    // it should
+    func checkTable(after: String) throws {
+        for card in vc.viewTagToCard.values.compactMap({ $0 }) {
+            XCTAssertEqual(card.view.layer.zPosition, 0, "\(after): \(card) is held up")
+            XCTAssertTrue(CATransform3DIsIdentity(card.view.layer.transform), "\(after): \(card) is turned")
+        }
+        for stack in allStacks(vc).compactMap({ $0 }) {
+            let views = stack.view.subviews.compactMap { $0 as? UIImageView }.filter { vc.viewTagToCard[$0.tag] != nil }
+            XCTAssertEqual(views.map(\.tag), stack.cards.map { $0.view.tag }, "\(after): \(stack.stackType) out of order")
+        }
+        for stack in vc.cardStacks.compactMap({ $0 }) {
+            for (i, card) in stack.cards.enumerated() {
+                XCTAssertTrue(card.view.image === (i < stack.hidden ? Card.backImage : card.faceImage), "\(after): a column's card")
+            }
+        }
+        for stack in [vc.deal, vc.fub].compactMap({ $0 }) where !stack.cards.isEmpty {
+            XCTAssertTrue(stack.cards.last!.view.image === stack.cards.last!.faceImage, "\(after): \(stack.stackType)'s top card")
+            XCTAssertTrue(stack.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage }, "\(after): \(stack.stackType)'s covered cards")
+        }
+        if let top = vc.deck?.cards.last {
+            XCTAssertTrue(top.view.image === Card.backImage, "\(after): the deck's top card")
+            XCTAssertTrue(vc.deck!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage }, "\(after): the deck's layers")
+        }
     }
 
     func testDealingAgainFinishesTheLastDealsSlide() throws {
