@@ -31,6 +31,10 @@ final class CoveringSweep: NSObject, CAAnimationDelegate {
         let noActions: [String: CAAction] = ["path": NSNull(), "bounds": NSNull(), "position": NSNull(), "contents": NSNull()]
         self.overlay.actions  = noActions
         self.mask.actions     = noActions
+        // At the screen's own scale, or the card, drawn with them, shows blurred while they're there
+        let scale = card.view.window?.screen.scale ?? card.view.traitCollection.displayScale
+        self.overlay.contentsScale = scale
+        self.mask.contentsScale    = scale
         self.overlay.frame    = card.view.layer.bounds
         self.overlay.contents = Card.blankFaceImage.cgImage
         self.overlay.contentsGravity = .resize

@@ -888,7 +888,7 @@ class ViewController: UIViewController {
             // The side it showed, until then, and the side it comes round to, until it lands
             let sides = CAKeyframeAnimation(keyPath: "contents")
             sides.calculationMode = .discrete
-            sides.values   = [from.cgImage as Any, (to ?? card.view.image)?.cgImage as Any]
+            sides.values   = [ViewController.sharp(from, on: card.view) as Any, (to ?? card.view.image).flatMap { ViewController.sharp($0, on: card.view) } as Any]
             sides.keyTimes = [0, 0.5, 1]
             // Held up off the table, so the side turning away doesn't go under the cards beside it
             let width = card.view.bounds.width
@@ -906,10 +906,34 @@ class ViewController: UIViewController {
     }
 
     // Shows image on a card for a while, over what it shows
-    func holding(_ image: UIImage, for duration: TimeInterval) -> CAAnimation {
+    // An image drawn at a view's size in the screen's pixels, to show on its layer in an animation.  The faces are drawn
+    // from vector art, which a card's view draws sharp at its size, but whose own bitmap, cgImage, is small, and blurred
+    // when stretched over the card.
+    static func sharp(_ image: UIImage, on view: UIView) -> CGImage? {
+        let size  = view.bounds.size
+        let scale = view.window?.screen.scale ?? view.traitCollection.displayScale
+        guard size.width > 0, size.height > 0 else {
+            return image.cgImage
+        }
+        let key = "\(ObjectIdentifier(image).hashValue) \(image.size.width)x\(image.size.height) \(size.width)x\(size.height)@\(scale)" as NSString
+        if let drawn = ViewController.sharpImages.object(forKey: key) {
+            return drawn.cgImage
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        ViewController.sharpImages.setObject(drawn, forKey: key)
+        return drawn.cgImage
+    }
+    static let sharpImages = NSCache<NSString, UIImage>()
+
+    func holding(_ image: UIImage, on view: UIView, for duration: TimeInterval) -> CAAnimation {
         let hold = CABasicAnimation(keyPath: "contents")
-        hold.fromValue = image.cgImage
-        hold.toValue   = image.cgImage
+        let sharp = ViewController.sharp(image, on: view)
+        hold.fromValue = sharp
+        hold.toValue   = sharp
         hold.duration  = duration
         return hold
     }
@@ -1517,7 +1541,7 @@ class ViewController: UIViewController {
             // blank where they pass over it, so what peeks out from under them is blank by the time they land
             if let shown = shown, shown !== self.deal?.cards.last, self.viewTagToStack[shown.view.tag] ?? nil === self.deal,
                !UIAccessibility.isReduceMotionEnabled {
-                let hold = self.holding(shown.faceImage, for: ViewController.dealDuration)
+                let hold = self.holding(shown.faceImage, on: shown.view, for: ViewController.dealDuration)
                 self.coverings.removeValue(forKey: shown.view.tag)?.stop()
                 // One still turning over itself, dealt a moment ago, just keeps its face until they land
                 if shown.view.layer.animation(forKey: "turn") == nil {

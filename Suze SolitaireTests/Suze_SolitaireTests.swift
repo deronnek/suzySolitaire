@@ -940,8 +940,8 @@ final class Suze_SolitaireTests: XCTestCase {
             let group = try XCTUnwrap(card.view.layer.animation(forKey: "turn") as? CAAnimationGroup)
             let sides = try XCTUnwrap(group.animations?.first { ($0 as? CAKeyframeAnimation)?.keyPath == "contents" } as? CAKeyframeAnimation)
             XCTAssertEqual(sides.values?.count, 2)
-            XCTAssertTrue((sides.values![0] as! CGImage) === card.faceImage.cgImage)
-            XCTAssertTrue((sides.values![1] as! CGImage) === Card.backImage.cgImage)
+            XCTAssertTrue((sides.values![0] as! CGImage) === ViewController.sharp(card.faceImage, on: card.view))
+            XCTAssertTrue((sides.values![1] as! CGImage) === ViewController.sharp(Card.backImage, on: card.view))
             // The deal's top card stays on top until they come round
             let lift = try XCTUnwrap(group.animations?.first { ($0 as? CAKeyframeAnimation)?.keyPath == "zPosition" } as? CAKeyframeAnimation)
             XCTAssertEqual((lift.values![0] as! CGFloat) - (lift.values![3] as! CGFloat), CGFloat(deal.count - i))
@@ -1575,6 +1575,10 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(landedOn.view.image === Card.blankFaceImage)
         let covering = try XCTUnwrap(landedOn.view.layer.animation(forKey: "covering"))
         XCTAssertEqual(covering.duration, ViewController.dealDuration, accuracy: 0.01)
+        // Its face drawn sharp at its size, not its art's small bitmap stretched over it
+        let held = try XCTUnwrap((covering as? CABasicAnimation)?.fromValue as! CGImage?)
+        XCTAssertEqual(CGFloat(held.width), (landedOn.view.bounds.width * landedOn.view.traitCollection.displayScale).rounded(), accuracy: 1)
+        XCTAssertGreaterThan(held.width, try XCTUnwrap(landedOn.faceImage.cgImage).width)
         // Over its face, it goes blank only where they've passed, which, before they've shown anywhere, is nowhere
         let sweep = try XCTUnwrap(vc.coverings[landedOn.view.tag])
         XCTAssertTrue(sweep.overlay.superlayer === landedOn.view.layer)
