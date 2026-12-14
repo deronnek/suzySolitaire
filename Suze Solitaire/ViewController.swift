@@ -152,6 +152,8 @@ class ViewController: UIViewController {
     var dealTap: UITapGestureRecognizer? = nil
     weak var dealClosingTouch: UITouch? = nil
     var dealClosedAt: Date? = nil
+    // Every card's shadow when cardFrames last took their frames, before a move (see layOutAndSlide)
+    var shadowsBefore: [Int: (opacity: Float, path: CGPath?)]? = nil
     // When the current touch went down, and whether it has strayed from where it did; only a quick touch that stays put
     // is a tap that spreads out the deal (see lastTouchWasTap)
     var touchStartDate: Date? = nil
@@ -726,6 +728,7 @@ class ViewController: UIViewController {
     // Where every card on the table is on screen, partway through a slide or not, in the main view's coordinates, by
     // view tag
     func cardFrames() -> [Int: CGRect] {
+        self.shadowsBefore = self.shownShadows()
         var frames = [Int: CGRect]()
         for case let card? in self.viewTagToCard.values {
             if let superview = card.view.superview {
@@ -745,6 +748,9 @@ class ViewController: UIViewController {
     // still sliding from an earlier move, such as when the deck is tapped quickly or Auto Moves is putting cards up,
     // carries on to where it was going, or turns from where it is toward its new place.
     func layOutAndSlide(from oldFrames: [Int: CGRect], duration: TimeInterval = ViewController.slideDuration) {
+        // The shadows as they were along with the frames, before the move changed them
+        let shadows = self.shadowsBefore ?? self.shownShadows()
+        self.shadowsBefore = nil
         self.redrawTable()
         if UIAccessibility.isReduceMotionEnabled {
             return
@@ -769,16 +775,63 @@ class ViewController: UIViewController {
             }
             card.view.layer.removeAnimation(forKey: "position")
             card.view.layer.removeAnimation(forKey: "bounds")
-            // A card moved again, as by Undo, stops turning over or showing what it showed
+            // A card moved again, as by Undo, stops turning over, and casts its shadow as it does now
             card.view.layer.removeAnimation(forKey: "turn")
-            card.view.layer.removeAnimation(forKey: "covering")
+            card.view.layer.removeAnimation(forKey: "shadow")
             card.view.frame = start
             self.slideTargets[card.view.tag] = end
             UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
                 card.view.frame = end
             }
         }
+        if !moved.isEmpty {
+            self.keepShadowsUntilCovered(from: shadows, movedCards: Set(moved.map { $0.0 }), duration: duration)
+        }
         self.keepControlsInFront()
+    }
+
+    // Every card's shadow as it shows now, part way through any change of it
+    func shownShadows() -> [Int: (opacity: Float, path: CGPath?)] {
+        Dictionary(uniqueKeysWithValues: self.viewTagToCard.values.compactMap { $0 }.map { card in
+            let shown = card.view.layer.presentation() ?? card.view.layer
+            return (card.view.tag, (opacity: shown.shadowOpacity, path: shown.shadowPath))
+        })
+    }
+
+    // A card that stays put while cards slide over it, such as the deal's top card as more are dealt onto it, keeps the
+    // shadow it cast until they land, then gives it up, blending into its new one over the end of their slide, so it's
+    // all gone the moment they're down.  A shadow that grows, as a card is uncovered, shows at once, as the card leaving
+    // lets the light in.
+    func keepShadowsUntilCovered(from shadows: [Int: (opacity: Float, path: CGPath?)], movedCards: Set<Card>, duration: TimeInterval) {
+        for card in self.viewTagToCard.values.compactMap({ $0 }) where !movedCards.contains(card) {
+            let layer = card.view.layer
+            guard let old = shadows[card.view.tag] else {
+                continue
+            }
+            // Fainter, or cut back, as a card in the middle of the deal's fan only shadows its sides.  One that isn't, say
+            // uncovered again by Undo before the cards landed, shows its shadow as it is now.
+            let trimmed = old.path.flatMap { from in layer.shadowPath.map { !$0.boundingBoxOfPath.contains(from.boundingBoxOfPath) } } ?? false
+            guard old.opacity > 0 && (layer.shadowOpacity < old.opacity || layer.shadowOpacity > 0 && trimmed) else {
+                layer.removeAnimation(forKey: "shadow")
+                continue
+            }
+            let keyTimes: [NSNumber] = [0, 0.6, 1]
+            let opacity = CAKeyframeAnimation(keyPath: "shadowOpacity")
+            opacity.values   = [old.opacity, old.opacity, layer.shadowOpacity]
+            opacity.keyTimes = keyTimes
+            var animations: [CAAnimation] = [opacity]
+            if let from = old.path, let to = layer.shadowPath {
+                let path = CAKeyframeAnimation(keyPath: "shadowPath")
+                path.values   = [from, from, to]
+                path.keyTimes = keyTimes
+                animations.append(path)
+            }
+            let group = CAAnimationGroup()
+            group.animations = animations
+            group.duration   = duration
+            animations.forEach { $0.duration = duration }
+            layer.add(group, forKey: "shadow")
+        }
     }
     
     static let passageStepDuration: TimeInterval = 0.15
@@ -1447,16 +1500,9 @@ class ViewController: UIViewController {
         self.recordTurn()
         let frames = self.cardFrames()
         let before = self.deckBeforeDeal()
-        let shown  = self.deal?.cards.last
         defer {
             self.layOutAndSlide(from: frames, duration: ViewController.dealDuration)
             self.turnOverDealtCards(since: before)
-            // The card on top of the deal keeps its face while the new cards slide over it, as a card does, going
-            // blank once they've landed on it
-            if let shown = shown, shown !== self.deal?.cards.last, self.viewTagToStack[shown.view.tag] ?? nil === self.deal,
-               !UIAccessibility.isReduceMotionEnabled {
-                shown.view.layer.add(self.holding(shown.faceImage, for: ViewController.dealDuration), forKey: "covering")
-            }
         }
         if self.deck!.cards.isEmpty {
             // tapped empty deck

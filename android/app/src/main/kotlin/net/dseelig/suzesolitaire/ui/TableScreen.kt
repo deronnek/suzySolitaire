@@ -183,6 +183,14 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
     var laidOut by remember { mutableStateOf(layout) }
     val resized = laidOut != layout
     SideEffect { laidOut = layout }
+    // Where each card was, to tell a deal or a turn of the deal back over, whose cards slide for DEAL_MS, from other moves
+    val lastSpots = remember { HashMap<Card, Spot>() }
+    val dealing = placed.any { p -> lastSpots[p.card]?.let { (it.pile == Pile.Deck) != (p.spot.pile == Pile.Deck) } == true }
+    val slideMs = if (dealing) DEAL_MS else SLIDE_MS
+    SideEffect {
+        lastSpots.clear()
+        placed.forEach { lastSpots[it.card] = it.spot }
+    }
     val wiggle = remember { Animatable(0f) }
     LaunchedEffect(vm.hint?.serial) {
         if (vm.hint != null) {
@@ -262,9 +270,15 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
         }
         val dragging = p.card in draggedCards
         val offset = if (dragging) drag!!.offset else release[p.card]?.value ?: Offset.Zero
-        // A card covered by cards dealt over it keeps its face until they've landed on it, as a card does, then goes
-        // blank.  A card uncovered, such as the deck's next card when the one over it is taken, shows at once.
-        val blank by animateFloatAsState(if (p.covered) 1f else 0f, snap(if (p.covered && !inDeck) DEAL_MS else 0), label = "blank")
+        // The deck's cards under its top one show their bare paper edges
+        val blank by animateFloatAsState(if (p.covered) 1f else 0f, snap(), label = "blank")
+        // A card that stays put while cards slide over it, such as the deal's top card as more are dealt onto it, keeps
+        // the shadow it cast until they land, blending out over the end of their slide so it's gone the moment they're
+        // down.  A shadow that appears, as a card is uncovered, shows at once, as the card leaving lets the light in.
+        val casts = p.shadowed || dragging
+        val moving = anim.isRunning || anim.targetValue != target
+        val shadow by animateFloatAsState(if (casts) 1f else 0f,
+            if (casts || moving || resized) snap() else keyframes { durationMillis = slideMs; 1f at slideMs * 6 / 10 }, label = "shadow")
         val faceArt = faces
         // Until it's edge on, a card being turned over shows the side it showed before: its back as it leaves the deck,
         // its face as it goes back
@@ -289,7 +303,7 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
                 rotationY = if (before) 180f - turned else -turned
                 cameraDistance = 12 * this.density
             }
-            .then(if (p.shadowed || dragging) Modifier.dropShadow(corner, Shadow(radius = 3.dp, color = Color.Black.copy(alpha = 0.35f))) else Modifier)
+            .then(if (shadow > 0f) Modifier.dropShadow(corner, Shadow(radius = 3.dp, color = Color.Black.copy(alpha = 0.35f * shadow))) else Modifier)
             .clip(corner)
             .background(cardFaces.paper)
             // A deck's layers are outlined as thinly as the screen can show, and fainter

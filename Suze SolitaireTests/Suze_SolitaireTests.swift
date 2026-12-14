@@ -105,13 +105,13 @@ final class Suze_SolitaireTests: XCTestCase {
         }
     }
 
-    func testOnlyTopCardOfBlindAndDealShowsItsFace() {
+    func testTheCardsOfTheBlindAndDealShowTheirFaces() {
         for _ in 0..<3 {
             vc.deal!.addCard(toadd: vc.deck!.getTopCard()!)
         }
         for stack in [vc.fub!, vc.deal!] {
             XCTAssertTrue(stack.cards.last!.view.image === stack.cards.last!.faceImage)
-            XCTAssertTrue(stack.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage }, "\(stack.stackType)")
+            XCTAssertTrue(stack.cards.dropLast().allSatisfy { $0.view.image === $0.faceImage }, "\(stack.stackType)")
 
             // Taking the top card reveals the one underneath
             let top = stack.getTopCard()!
@@ -149,7 +149,7 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertFalse(deal.expanded)
         XCTAssertEqual(deal.cards.count, 12)
         XCTAssertEqual(frames(), closed)
-        XCTAssertTrue(deal.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+        XCTAssertTrue(deal.cards.dropLast().allSatisfy { $0.view.image === $0.faceImage })
     }
 
     func testOnlyATapSpreadsOutTheDeal() {
@@ -191,7 +191,7 @@ final class Suze_SolitaireTests: XCTestCase {
             XCTAssertTrue(vc.deal!.cards.allSatisfy { $0.view.layer.animation(forKey: "turn") != nil })
         }
         XCTAssertTrue(vc.deal!.cards.last!.view.image === vc.deal!.cards.last!.faceImage)
-        XCTAssertTrue(vc.deal!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+        XCTAssertTrue(vc.deal!.cards.dropLast().allSatisfy { $0.view.image === $0.faceImage })
     }
 
     func testTheDeckLooksAsThickAsItIs() {
@@ -317,7 +317,7 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(vc.roomyTable)
         XCTAssertEqual(Card.faces, .standard, "the same faces on a table of any size")
         XCTAssertTrue(top.view.image === top.faceImage)
-        XCTAssertTrue(under.view.image === Card.blankFaceImage, "covered cards stay blank")
+        XCTAssertTrue(under.view.image === under.faceImage, "covered cards show their faces")
         XCTAssertTrue(vc.deck!.cards.last!.view.image === vc.deck!.cards.last!.backImage, "face-down cards stay face down")
         XCTAssertGreaterThan(top.view.frame.width, compactWidth)
         for stack in allStacks(vc) {
@@ -451,7 +451,7 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.overrideUserInterfaceStyle = .dark
         vc.applyAppearance()
         XCTAssertTrue(top.view.image === top.faceImage)
-        XCTAssertTrue(under.view.image === Card.blankFaceImage)
+        XCTAssertTrue(under.view.image === under.faceImage)
         XCTAssertTrue(vc.cardStacks[0]!.outline.backgroundColor === CardStack.darkOutline)
 
         vc.overrideUserInterfaceStyle = .light
@@ -564,17 +564,17 @@ final class Suze_SolitaireTests: XCTestCase {
         let fub   = try XCTUnwrap(vc.fub)
         let top   = try XCTUnwrap(fub.cards.last)
         let under = fub.cards[fub.cards.count - 2]
-        XCTAssertTrue(under.view.image === Card.blankFaceImage)
+        XCTAssertTrue(under.view.image === under.faceImage)
         fub.updateFaces(lifting: top)
         XCTAssertTrue(under.view.image === under.faceImage)
         XCTAssertTrue(top.view.image === top.faceImage)
-        XCTAssertTrue(fub.cards[0].view.image === Card.blankFaceImage)
+        XCTAssertTrue(fub.cards[0].view.image === fub.cards[0].faceImage)
         // Dropped back where it was
         fub.updateFaces()
-        XCTAssertTrue(under.view.image === Card.blankFaceImage)
+        XCTAssertTrue(under.view.image === under.faceImage)
         // Dragging a card that isn't on top reveals nothing
         fub.updateFaces(lifting: under)
-        XCTAssertTrue(under.view.image === Card.blankFaceImage)
+        XCTAssertTrue(under.view.image === under.faceImage)
     }
 
     func testInterruptedDragPutsCardsBack() throws {
@@ -594,7 +594,7 @@ final class Suze_SolitaireTests: XCTestCase {
 
         vc.touchesCancelled([touch], with: nil)
         XCTAssertEqual(top.view.frame.origin, start)
-        XCTAssertTrue(under.view.image === Card.blankFaceImage)
+        XCTAssertTrue(under.view.image === under.faceImage)
         XCTAssertNil(vc.activeCard)
         XCTAssertNil(vc.activeTouch)
         XCTAssertEqual(fub.cards.last, top)
@@ -850,7 +850,7 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.updateCardFaces()
         XCTAssertEqual(Card.faces, .largeAbril, "the player's pick wins over the table's size")
         XCTAssertTrue(top.view.image === top.faceImage)
-        XCTAssertTrue(vc.fub!.cards[0].view.image === Card.blankFaceImage, "covered cards stay blank")
+        XCTAssertTrue(vc.fub!.cards[0].view.image === vc.fub!.cards[0].faceImage, "covered cards show their faces")
         // The Arial sets that were come back as their Abril Fatface twins
         UserDefaults.standard.set("LargeArial", forKey: CardFaces.pickedKey)
         XCTAssertEqual(CardFaces.picked, .largeAbril)
@@ -874,7 +874,7 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertEqual(top.view.layer.cornerRadius, top.view.bounds.width * 7.11 / 167.0869141, accuracy: 0.01)
         XCTAssertTrue(back.view.image === Card.backImage)
         XCTAssertFalse(back.view.image === smallBack)
-        XCTAssertTrue(vc.fub!.cards[0].view.image === Card.blankFaceImage)
+        XCTAssertTrue(vc.fub!.cards[0].view.image === vc.fub!.cards[0].faceImage)
     }
 
     func testCafeRacersCoveredCardsShowOnlyTheirBarePaper() throws {
@@ -901,10 +901,10 @@ final class Suze_SolitaireTests: XCTestCase {
                 }
             }
         }
-        // Blank faces come back with other faces
+        // Other faces fan out as usual
         UserDefaults.standard.removeObject(forKey: CardFaces.pickedKey)
         vc.redrawTable()
-        XCTAssertTrue(vc.deal!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+        XCTAssertTrue(vc.deal!.cards.dropLast().allSatisfy { $0.view.image === $0.faceImage })
         XCTAssertEqual(vc.deal!.cards[1].view.frame.minY - vc.deal!.cards[0].view.frame.minY, CGFloat(CardStack.fannedSliceHeight))
 
         // Whether the top rows of image, away from its rounded corners, are all paper
@@ -1564,12 +1564,29 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.finishTurn()
         XCTAssertNotNil(dealt.view.layer.animation(forKey: "position"), "laying out again without moving anything doesn't cut it short")
 
-        // The card the new ones land on keeps its face while they slide over it, then goes blank
+        // The card the new ones land on keeps its face, and the shadow it cast, until they're down, blending into its
+        // new shadow over the end of their slide
         let landedOn = try XCTUnwrap(vc.deal!.cards.last)
+        let cast = (opacity: landedOn.view.layer.shadowOpacity, path: landedOn.view.layer.shadowPath)
+        XCTAssertEqual(cast.opacity, Card.shadowOpacity)
         vc.tapDeck()
-        XCTAssertTrue(landedOn.view.image === Card.blankFaceImage)
-        let covering = try XCTUnwrap(landedOn.view.layer.animation(forKey: "covering"))
-        XCTAssertEqual(covering.duration, ViewController.dealDuration, accuracy: 0.01)
+        XCTAssertTrue(landedOn.view.image === landedOn.faceImage)
+        let shadow = try XCTUnwrap(landedOn.view.layer.animation(forKey: "shadow") as? CAAnimationGroup)
+        XCTAssertEqual(shadow.duration, ViewController.dealDuration, accuracy: 0.01)
+        let parts = try XCTUnwrap(shadow.animations as? [CAKeyframeAnimation])
+        let opacity = try XCTUnwrap(parts.first { $0.keyPath == "shadowOpacity" })
+        XCTAssertEqual(opacity.values as? [Float], [cast.opacity, cast.opacity, landedOn.view.layer.shadowOpacity])
+        XCTAssertEqual(opacity.keyTimes?.last, 1)
+        if let path = parts.first(where: { $0.keyPath == "shadowPath" }) {
+            XCTAssertTrue((path.values![0] as! CGPath) == cast.path)
+            XCTAssertTrue((path.values![2] as! CGPath) == landedOn.view.layer.shadowPath)
+        }
+        // The new top card's shadow, cast as it comes, needs no waiting
+        XCTAssertNil(vc.deal!.cards.last!.view.layer.animation(forKey: "shadow"))
+        // Uncovered again before they land, it shows its whole shadow at once
+        vc.undoMove(vc.undoBarButtonItem)
+        XCTAssertTrue(vc.deal!.cards.last === landedOn)
+        XCTAssertNil(landedOn.view.layer.animation(forKey: "shadow"))
     }
 
     // Deals, recycles and undoes at random, often faster than the cards can get where they're going, then checks that
@@ -1642,7 +1659,7 @@ final class Suze_SolitaireTests: XCTestCase {
         }
         for stack in [vc.deal, vc.fub].compactMap({ $0 }) where !stack.cards.isEmpty {
             XCTAssertTrue(stack.cards.last!.view.image === stack.cards.last!.faceImage, "\(after): \(stack.stackType)'s top card")
-            XCTAssertTrue(stack.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage }, "\(after): \(stack.stackType)'s covered cards")
+            XCTAssertTrue(stack.cards.dropLast().allSatisfy { $0.view.image === $0.faceImage }, "\(after): \(stack.stackType)'s covered cards")
         }
         if let top = vc.deck?.cards.last {
             XCTAssertTrue(top.view.image === Card.backImage, "\(after): the deck's top card")

@@ -236,8 +236,7 @@ class CardStack: NSObject {
         }
     }
 
-    // Only the top card of the blind and deal can be played, so the ones under it show blank faces, unless the deal is
-    // spread out to see them, or the faces have a bare top margin, all that shows of them (see CardFaces.bareTop).  While the top card is being dragged away, the card it uncovers shows its face, as it will
+    // The cards of the blind and deal show their faces, the ones under the top card peeking out above it.  While the top card is being dragged away, the card it uncovers shows its face, as it will
     // once the move is made.  Under the deck's top card, only the edges of the others show, which are bare paper
     // whatever's printed on their backs.
     func updateFaces(lifting lifted: Card? = nil) {
@@ -256,9 +255,8 @@ class CardStack: NSObject {
         let uncovered = lifted === top && self.cards.count > 1 ? self.cards[self.cards.count - 2] : nil
         for card in self.cards {
             // Called on every move of a drag, so leave images that are already right alone
-            let image = self.expanded || card === top || card === uncovered || Card.faces.bareTop != nil ? card.faceImage : Card.blankFaceImage
-            if card.view.image !== image {
-                card.view.image = image
+            if card.view.image !== card.faceImage {
+                card.view.image = card.faceImage
             }
         }
         if let uncovered = uncovered {
