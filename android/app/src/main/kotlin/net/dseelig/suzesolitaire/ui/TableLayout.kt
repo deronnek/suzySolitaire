@@ -4,6 +4,7 @@ import net.dseelig.suzesolitaire.game.Pile
 import net.dseelig.suzesolitaire.game.Spot
 import net.dseelig.suzesolitaire.game.Variant
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -40,9 +41,10 @@ data class Insets(val left: Float = 0f, val top: Float = 0f, val right: Float = 
 // left and its foundations on the right, FreeCell's free cells then its foundations, with a wider gap between them, and
 // Spider's deck then its eight foundations.  In portrait the rows run from New Game's left edge to Undo's right, below them; in landscape, between
 // them, starting level with them.  The columns stop above the score in either.
-// density is the screen's pixels to a dp, which the deck's depth is rounded to
+// density is the screen's pixels to a dp, which the deck's depth is rounded to.  bareTop is the cards' bare top margin, if
+// they have one (see CardFaces.bareTop).
 class TableLayout(val width: Float, val height: Float, val insets: Insets = Insets(), val variant: Variant = Variant.Suze,
-                  val density: Float = 1f) {
+                  val density: Float = 1f, val bareTop: Float? = null) {
     val roomy = min(width, height) >= 600f
     val landscape = width > height
 
@@ -192,7 +194,10 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
     // stacks, deal and free cells squarely.
     fun slice(spot: Spot, count: Int, hidden: Int = 0): Float {
         val base = when (spot.pile) {
-            Pile.Blind, Pile.Deal -> if (variant == Variant.Suze) FANNED_SLICE else 0f
+            // Close enough to show only a bare top margin, to the pixel
+            Pile.Blind, Pile.Deal -> if (variant != Variant.Suze) 0f
+                                     else bareTop?.let { max(1f, floor(cardHeight * it * density)) / density }?.let { min(FANNED_SLICE, it) }
+                                          ?: FANNED_SLICE
             Pile.Lower -> baseSlice
             Pile.Upper -> if (variant == Variant.Suze) baseSlice else 0f
             Pile.Deck, Pile.Cell -> 0f

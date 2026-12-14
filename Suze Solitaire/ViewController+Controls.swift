@@ -56,6 +56,9 @@ extension ViewController {
         for card in showingBack {
             card.view.image = Card.backImage
         }
+        // Covered cards show their faces with some faces, blank ones with others
+        self.fub?.updateFaces()
+        self.deal?.updateFaces()
     }
 
     // Whether Undo can be used, in the navigation bar and on the table

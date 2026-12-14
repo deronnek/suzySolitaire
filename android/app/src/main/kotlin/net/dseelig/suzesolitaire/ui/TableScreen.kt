@@ -122,8 +122,9 @@ fun TableScreen(vm: GameViewModel, onHowToPlay: () -> Unit, onStats: () -> Unit,
                 safe.getRight(this, direction).toDp().value, safe.getBottom(this).toDp().value)
         }
         val variant = vm.game.table.variant
-        val layout = remember(maxWidth, maxHeight, insets, variant, density) {
-            TableLayout(maxWidth.value, maxHeight.value, insets, variant, density.density)
+        val bareTop = vm.cardFaces.bareTop
+        val layout = remember(maxWidth, maxHeight, insets, variant, density, bareTop) {
+            TableLayout(maxWidth.value, maxHeight.value, insets, variant, density.density, bareTop)
         }
         Table(vm, layout, closingPress)
         Controls(vm, layout, onHowToPlay, onStats, onChooseCardBack)
@@ -281,8 +282,8 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
             .offset { (anim.value + offset).let { IntOffset(it.x.dp.roundToPx(), it.y.dp.roundToPx()) } }
             .size(p.box.width.dp, p.box.height.dp)
             // Moving cards pass over the rest, but for the deck's cards settling into its thinner layers, which would
-            // come over its top card
-            .zIndex(if (dragging) 10_000f + p.index else if (anim.isRunning && (!inDeck || turn.isRunning)) 5_000f + p.z else p.z)
+            // come over its top card.  The deal turned back over keeps its order until its cards come round.
+            .zIndex(if (dragging) 10_000f + p.index else if (anim.isRunning && (!inDeck || turn.isRunning)) 5_000f + p.z - (if (inDeck && before) 2f * p.index else 0f) else p.z)
             .graphicsLayer {
                 rotationZ = shake
                 rotationY = if (before) 180f - turned else -turned
@@ -299,7 +300,8 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
             if (image != null) {
                 Image(image, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
             }
-            if (blank > 0f && !(before && !inDeck)) {
+            // Nor while it's turning: a card going back into the deck shows its face, then its back, until it lands
+            if (blank > 0f && !(if (inDeck) dealt || turn.isRunning else before)) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = blank }.background(cardFaces.paper))
             }
         }

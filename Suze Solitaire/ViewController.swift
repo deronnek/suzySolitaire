@@ -792,26 +792,30 @@ class ViewController: UIViewController {
         return (Set(self.deck?.cards ?? []), Dictionary(uniqueKeysWithValues: cards.map { ($0, $0.view.image) }))
     }
 
-    // Turns over the cards a deal took off the deck, which leave it as a face-down packet, and those turned back into it
+    // Turns over the cards a deal took off the deck, which leave it as a face-down packet, and those turned back into it:
+    // the deal turned over as a whole, so each shows its face, in the deal's order, until it comes round to its back
     func turnOverDealtCards(since before: (deck: Set<Card>, images: [Card: UIImage?])) {
-        let now = Set(self.deck?.cards ?? [])
-        let dealt = before.deck.subtracting(now).map { (card: $0, from: Optional(Card.backImage)) }
-        let returned = now.subtracting(before.deck).map { (card: $0, from: before.images[$0] ?? nil) }
+        let deck = self.deck?.cards ?? []
+        let now = Set(deck)
+        let dealt = before.deck.subtracting(now).map { (card: $0, from: Optional(Card.backImage), to: UIImage?.none, under: 0) }
+        let returned = deck.enumerated().filter { !before.deck.contains($0.element) }
+            .map { (card: $0.element, from: Optional($0.element.faceImage), to: Optional(Card.backImage), under: deck.count - $0.offset) }
         self.turnOver(dealt + returned)
     }
 
     // Turns over each card that came off the deck, or went back into it, as it slides there, from what it showed (its
-    // back, or its face) to what it shows now, about its upright middle, as a card is turned over by hand.  It's all in
-    // the animation: the card already shows what it will, and is flat on the table, whatever happens while it turns.
-    func turnOver(_ cards: [(card: Card, from: UIImage?)], duration: TimeInterval = ViewController.dealDuration) {
+    // back, or its face) to what it shows now, or to, about its upright middle, as a card is turned over by hand.  It's
+    // all in the animation: the card already shows what it will, and is flat on the table, whatever happens while it
+    // turns.  Cards turned over together stack the other way up until they come round, each under cards above it.
+    func turnOver(_ cards: [(card: Card, from: UIImage?, to: UIImage?, under: Int)], duration: TimeInterval = ViewController.dealDuration) {
         guard !UIAccessibility.isReduceMotionEnabled else {
             return
         }
         var perspective = CATransform3DIdentity
         perspective.m34 = -1 / 600
         let turned = { (angle: CGFloat) in NSValue(caTransform3D: CATransform3DRotate(perspective, angle, 0, 1, 0)) }
-        for (card, from) in cards {
-            guard let from, from !== card.view.image else {
+        for (card, from, to, under) in cards {
+            guard let from, from !== card.view.image || to != nil else {
                 continue
             }
             // Edge on halfway, when the other side comes round
@@ -819,17 +823,22 @@ class ViewController: UIViewController {
             turn.values   = [turned(0), turned(-.pi / 2), turned(.pi / 2), turned(0)]
             turn.keyTimes = [0, 0.5, 0.5, 1]
             turn.timingFunctions = [CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
-            // The side it showed, until then
-            let before = self.holding(from, for: duration / 2)
+            // The side it showed, until then, and the side it comes round to, until it lands
+            let sides = CAKeyframeAnimation(keyPath: "contents")
+            sides.calculationMode = .discrete
+            sides.values   = [from.cgImage as Any, (to ?? card.view.image)?.cgImage as Any]
+            sides.keyTimes = [0, 0.5, 1]
             // Held up off the table, so the side turning away doesn't go under the cards beside it
-            let lift = CABasicAnimation(keyPath: "zPosition")
-            lift.fromValue = card.view.bounds.width
-            lift.toValue   = card.view.bounds.width
+            let width = card.view.bounds.width
+            let lift = CAKeyframeAnimation(keyPath: "zPosition")
+            lift.values   = [width + CGFloat(under), width + CGFloat(under), width, width]
+            lift.keyTimes = [0, 0.5, 0.5, 1]
             let group = CAAnimationGroup()
-            group.animations = [turn, before, lift]
+            group.animations = [turn, sides, lift]
             group.duration   = duration
-            turn.duration = duration
-            lift.duration = duration
+            turn.duration  = duration
+            sides.duration = duration
+            lift.duration  = duration
             card.view.layer.add(group, forKey: "turn")
         }
     }

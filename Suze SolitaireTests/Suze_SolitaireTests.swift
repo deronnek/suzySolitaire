@@ -877,6 +877,77 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(vc.fub!.cards[0].view.image === Card.blankFaceImage)
     }
 
+    func testCafeRacersCoveredCardsShowOnlyTheirBarePaper() throws {
+        for _ in 0..<12 {
+            vc.deal!.addCard(toadd: vc.deck!.getTopCard()!)
+        }
+        UserDefaults.standard.set(CardFaces.racer.rawValue, forKey: CardFaces.pickedKey)
+        defer {
+            UserDefaults.standard.removeObject(forKey: CardFaces.pickedKey)
+        }
+        for size in [CGSize(width: 390, height: 844), CGSize(width: 1024, height: 1366)] {
+            vc.view.frame = CGRect(origin: .zero, size: size)
+            vc.redrawTable()
+            for stack in [vc.fub!, vc.deal!] {
+                // Covered cards keep their faces, sitting so close that only the bare paper along their tops shows
+                XCTAssertTrue(stack.cards.allSatisfy { $0.view.image === $0.faceImage })
+                let card = stack.cards[0].view
+                let slice = stack.cards[1].view.frame.minY - card.frame.minY
+                XCTAssertGreaterThan(slice, 0)
+                let renderer = UIGraphicsImageRenderer(size: card.bounds.size)
+                for covered in stack.cards.dropLast() {
+                    let shown = renderer.image { _ in covered.faceImage.draw(in: card.bounds) }
+                    XCTAssertTrue(isBare(shown, rows: slice), "\(size) \(covered.rank) of \(covered.suit)")
+                }
+            }
+        }
+        // Blank faces come back with other faces
+        UserDefaults.standard.removeObject(forKey: CardFaces.pickedKey)
+        vc.redrawTable()
+        XCTAssertTrue(vc.deal!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+        XCTAssertEqual(vc.deal!.cards[1].view.frame.minY - vc.deal!.cards[0].view.frame.minY, CGFloat(CardStack.fannedSliceHeight))
+
+        // Whether the top rows of image, away from its rounded corners, are all paper
+        func isBare(_ image: UIImage, rows: CGFloat) -> Bool {
+            guard let cg = image.cgImage, let data = cg.dataProvider?.data as Data? else {
+                return false
+            }
+            let scale = image.scale
+            let inset = Int(image.size.width * Card.cornerRadiusFraction * scale)
+            let paper = [0xe2, 0xed, 0xf2]
+            for y in 0..<Int(rows * scale) {
+                for x in inset..<(cg.width - inset) {
+                    let at = y * cg.bytesPerRow + x * 4
+                    let channels = [data[at], data[at + 1], data[at + 2]].map(Int.init).sorted()
+                    if zip(channels, paper).contains(where: { abs($0 - $1) > 6 }) {
+                        return false
+                    }
+                }
+            }
+            return true
+        }
+    }
+
+    func testTurningTheDealBackOverShowsEachCardsFaceThenItsBack() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled)
+        while !vc.deck!.cards.isEmpty {
+            vc.tapDeck()
+        }
+        let deal = vc.deal!.cards
+        vc.tapDeck()
+        XCTAssertEqual(vc.deck!.cards, deal.reversed())
+        for (i, card) in vc.deck!.cards.enumerated() {
+            let group = try XCTUnwrap(card.view.layer.animation(forKey: "turn") as? CAAnimationGroup)
+            let sides = try XCTUnwrap(group.animations?.first { ($0 as? CAKeyframeAnimation)?.keyPath == "contents" } as? CAKeyframeAnimation)
+            XCTAssertEqual(sides.values?.count, 2)
+            XCTAssertTrue((sides.values![0] as! CGImage) === card.faceImage.cgImage)
+            XCTAssertTrue((sides.values![1] as! CGImage) === Card.backImage.cgImage)
+            // The deal's top card stays on top until they come round
+            let lift = try XCTUnwrap(group.animations?.first { ($0 as? CAKeyframeAnimation)?.keyPath == "zPosition" } as? CAKeyframeAnimation)
+            XCTAssertEqual((lift.values![0] as! CGFloat) - (lift.values![3] as! CGFloat), CGFloat(deal.count - i))
+        }
+    }
+
     func testOurOwnDecksBringTheirOwnBacksAndPaper() throws {
         let back = try XCTUnwrap(vc.deck!.cards.last)
         let usualBack = Card.backImage
