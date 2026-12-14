@@ -351,6 +351,9 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
                 }
                 var dragged = false
                 var cancelled = false
+                // Whether the press ever went further than a tap's slop from where it went down, even if it came back
+                var strayed = false
+                var upAt = down.uptimeMillis
                 while (true) {
                     val event = awaitPointerEvent()
                     val change = event.changes.firstOrNull { it.id == down.id }
@@ -359,9 +362,13 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
                         break
                     }
                     if (!change.pressed) {
+                        upAt = change.uptimeMillis
                         break
                     }
                     val delta = change.position - down.position
+                    if (delta.getDistance() > viewConfiguration.touchSlop) {
+                        strayed = true
+                    }
                     if (!dragged && canPick && delta.getDistance() > viewConfiguration.touchSlop) {
                         dragged = true
                     }
@@ -401,8 +408,9 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
                     return@awaitEachGesture
                 }
                 // A tap.  One on Suze's deal spreads it out, once it's clear it isn't the first of a double tap putting its
-                // top card up.
-                if (hit?.spot == Spot.Deal && table.variant == Variant.Suze && table.deal.size > 1) {
+                // top card up; not a press that pulled a card away and let it snap back, or one held down.
+                val tap = !strayed && upAt - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
+                if (tap && hit?.spot == Spot.Deal && table.variant == Variant.Suze && table.deal.size > 1) {
                     val press = presses
                     scope.launch {
                         delay(doubleTapMs)

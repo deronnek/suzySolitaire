@@ -152,6 +152,11 @@ class ViewController: UIViewController {
     var dealTap: UITapGestureRecognizer? = nil
     weak var dealClosingTouch: UITouch? = nil
     var dealClosedAt: Date? = nil
+    // When the current touch went down, and whether it has strayed from where it did; only a quick touch that stays put
+    // is a tap that spreads out the deal (see lastTouchWasTap)
+    var touchStartDate: Date? = nil
+    var touchStrayed = false
+    var lastTouchWasTap = false
     
     // The card a VoiceOver user has selected to move, and the stack it's in (see ViewController+Accessibility.swift)
     var accessibilitySelection: (card: Card, stack: CardStack)? = nil
@@ -495,10 +500,20 @@ class ViewController: UIViewController {
     // Spreads out Suze's deal, so every card in it shows, until the next touch
     @objc func handleDealTap(sender: UITapGestureRecognizer) {
         // Not for the tap that just put it back
-        guard sender.state == .recognized, self.dealClosedAt.map({ Date().timeIntervalSince($0) > 0.6 }) ?? true else {
+        guard sender.state == .recognized, self.dealClosedAt.map({ Date().timeIntervalSince($0) > 0.6 }) ?? true,
+              self.lastTouchWasTap else {
             return
         }
         self.spreadDeal()
+    }
+
+    // Whether the touch ending at point was a tap: quick, and never more than a little way from where it went down, even
+    // if it came back (pulling a card off and letting it snap back isn't a tap, nor is holding it)
+    func touchWasTap(endingAt point: CGPoint) -> Bool {
+        guard let start = self.dragStart, let began = self.touchStartDate else {
+            return false
+        }
+        return !self.touchStrayed && hypot(point.x - start.x, point.y - start.y) < 10 && Date().timeIntervalSince(began) < 0.5
     }
 
     func spreadDeal() {
@@ -1224,6 +1239,7 @@ class ViewController: UIViewController {
     
     // MARK: Touches Implementations
     override dynamic func touchesBegan(_ touches:Set<UITouch>, with event: UIEvent?) {
+        self.lastTouchWasTap = false
         // The touch that put the spread-out deal back
         if let closing = self.dealClosingTouch, touches.contains(closing) {
             return
@@ -1242,8 +1258,10 @@ class ViewController: UIViewController {
     
     // Picks up the card in viewTapped, if it can be played, or notes a touch on the empty table
     func beginTouch(at point: CGPoint?, on viewTapped: UIView?) {
-        self.tableTapStart = nil
-        self.dragStart     = point
+        self.tableTapStart  = nil
+        self.dragStart      = point
+        self.touchStartDate = Date()
+        self.touchStrayed   = false
         if viewTapped!.isKind(of:UIImageView.self) {
             let card  = self.viewTagToCard[viewTapped!.tag]!
             let stack = self.viewTagToStack[viewTapped!.tag]!
@@ -1297,6 +1315,9 @@ class ViewController: UIViewController {
             return
         }
         let point: CGPoint? = touch.location(in: self.view)
+        if let start = self.dragStart, hypot(point!.x - start.x, point!.y - start.y) >= 10 {
+            self.touchStrayed = true
+        }
         
         if self.activeCard != nil && self.activeCardSourceStack?.stackType != .deck {
             self.activeCard!.setPos(point: CGPoint(x: point!.x - CGFloat(self.xCap), y: point!.y - CGFloat(self.yCap)))
@@ -1312,6 +1333,7 @@ class ViewController: UIViewController {
             return
         }
         self.activeTouch = nil
+        self.lastTouchWasTap = self.touchWasTap(endingAt: touch.location(in: self.view))
         if self.justWon {
             return
         }

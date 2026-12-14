@@ -152,6 +152,32 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(deal.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
     }
 
+    func testOnlyATapSpreadsOutTheDeal() {
+        for _ in 0..<12 {
+            vc.deal!.addCard(toadd: vc.deck!.getTopCard()!)
+        }
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.redrawTable()
+        let top = vc.deal!.cards.last!.view
+        let start = vc.view.convert(CGPoint(x: top.bounds.midX, y: top.bounds.midY), from: top)
+        // A quick touch that stays put is a tap
+        vc.beginTouch(at: start, on: top)
+        XCTAssertTrue(vc.touchWasTap(endingAt: CGPoint(x: start.x + 3, y: start.y)))
+        // Pulling the card away, even if it's let go back where it started, isn't
+        let touch = UITouch()
+        vc.activeTouch = touch
+        vc.beginTouch(at: start, on: top)
+        vc.touchesMoved([touch], with: nil)
+        XCTAssertTrue(vc.touchStrayed)
+        XCTAssertFalse(vc.touchWasTap(endingAt: start))
+        vc.activeCard?.cancelMove()
+        vc.activeTouch = nil
+        // Nor is holding it
+        vc.beginTouch(at: start, on: top)
+        vc.touchStartDate = Date(timeIntervalSinceNow: -0.8)
+        XCTAssertFalse(vc.touchWasTap(endingAt: start))
+    }
+
     func testDealtCardsPassOverTheDeckAndTurnOver() {
         vc.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         vc.redrawTable()
