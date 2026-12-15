@@ -843,7 +843,7 @@ class ViewController: UIViewController {
         }
     }
     
-    static let passageStepDuration: TimeInterval = 0.15
+    static let passageStepDuration: TimeInterval = 0.115
 
     // How long a card dealt off the deck, or turned back into it, takes to slide and turn over
     static let dealDuration: TimeInterval = 0.3

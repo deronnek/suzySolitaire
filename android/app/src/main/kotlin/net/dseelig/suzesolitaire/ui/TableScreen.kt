@@ -84,7 +84,7 @@ const val DEAL_MS = 300
 // How long each card takes to go up as a won game finishes itself or by Auto Moves, as on iOS
 const val FINISH_SLIDE_MS = 450L
 // How long each card of a FreeCell run takes to go from place to place as the run passes through the free cells, as on iOS
-const val PASSAGE_STEP_MS = 150
+const val PASSAGE_STEP_MS = 115
 
 // The card being dragged, and the cards on top of it, from where they were picked up
 private data class Drag(val from: Spot, val index: Int, val offset: Offset, val target: Spot?)
