@@ -22,17 +22,13 @@ import java.io.File
 // Cards › Artwork.  Each set has its own corner radius, as a fraction of the card's width: the small cards' corners,
 // and our own decks', have a radius of 10 of the card's 167 units, and the large ones' 6.86 inside a 0.25 margin, so
 // their curve is centred 7.11 in from each edge.  Each has the color of its paper, for the blank faces covered cards
-// show, and may bring a back of its own, shown unless the player picks a photo.  Faces with nothing printed along their
-// top margin give how far down it goes, as a fraction of the card's height, as bareTop: the covered cards of the blind
-// and deal then sit closer than that, so only their bare paper shows, and keep their faces rather than showing blank
-// ones.  Café Racer's ink starts 8 of the card's 242.67 units down (its queens).
+// show, and may bring a back of its own, shown unless the player picks a photo.
 enum class CardFaces(val title: String, val cornerFraction: Float, val files: IntArray, val paper: Color = Color.White,
-                     val back: Int? = null, val bareTop: Float? = null) {
+                     val back: Int? = null) {
     SmallAbril("Classic Large", 10f / 167.0869141f, CardVectors.smallAbril),
     LargeAbril("Classic", 7.11f / 167.0869141f, CardVectors.largeAbril),
     Watercolor("Watercolor", 10f / 167.0869141f, CardVectors.watercolor, Color(0xFFF5EEDD), CardVectors.watercolorBack),
-    Racer("Café Racer", 10f / 167.0869141f, CardVectors.racer, Color(0xFFF2EDE2), CardVectors.racerBack,
-          bareTop = 8f / 242.6669922f);
+    Racer("Café Racer", 10f / 167.0869141f, CardVectors.racer, Color(0xFFF2EDE2), CardVectors.racerBack);
 
     companion object {
         // The faces the game shows on a table of any size, unless the player picks others

@@ -154,11 +154,6 @@ class CardStack: NSObject {
         let scale = UIScreen.main.scale
         self.fullDeckDepth = (CGFloat(CardStack.fullDeckLayers) * max(1, CGFloat(width) / 100) * scale).rounded() / scale
         self.deckLayerStep = max(2, (CGFloat(width) / 150 * scale).rounded()) / scale
-        // Covered cards whose faces' top margins are bare sit close enough to show only that
-        if self.stackType == .fub || self.stackType == .deal {
-            self.baseSliceHeight = Card.faces.bareTop.map { max(1, min(CardStack.fannedSliceHeight, Int(CGFloat(cardHeight) * $0))) }
-                ?? CardStack.fannedSliceHeight
-        }
         self.cardSliceHeight = self.baseSliceHeight
         if let maxHeight = maxHeight, self.cards.count > 1, !self.squared, self.stackType == .cardstack || self.stackType == .fub || self.stackType == .deal {
             // Each face-down card takes a fraction of a face-up one's room
@@ -237,7 +232,7 @@ class CardStack: NSObject {
     }
 
     // Only the top card of the blind and deal can be played, so the ones under it show blank faces, unless the deal is
-    // spread out to see them, or the faces have a bare top margin, all that shows of them (see CardFaces.bareTop).  While the top card is being dragged away, the card it uncovers shows its face, as it will
+    // spread out to see them.  While the top card is being dragged away, the card it uncovers shows its face, as it will
     // once the move is made.  Under the deck's top card, only the edges of the others show, which are bare paper
     // whatever's printed on their backs.
     func updateFaces(lifting lifted: Card? = nil) {
@@ -256,7 +251,7 @@ class CardStack: NSObject {
         let uncovered = lifted === top && self.cards.count > 1 ? self.cards[self.cards.count - 2] : nil
         for card in self.cards {
             // Called on every move of a drag, so leave images that are already right alone
-            let image = self.expanded || card === top || card === uncovered || Card.faces.bareTop != nil ? card.faceImage : Card.blankFaceImage
+            let image = self.expanded || card === top || card === uncovered ? card.faceImage : Card.blankFaceImage
             if card.view.image !== image {
                 card.view.image = image
             }

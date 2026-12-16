@@ -178,7 +178,7 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertFalse(vc.touchWasTap(endingAt: start))
     }
 
-    func testDealtCardsPassOverTheDeckAndTurnOver() {
+    func testDealtCardsPassOverTheDeckFaceUp() {
         vc.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         vc.redrawTable()
         vc.tapDeck()
@@ -186,10 +186,11 @@ final class Suze_SolitaireTests: XCTestCase {
         // The deck settling into its thinner layers stays under the cards just dealt off it
         let subviews = vc.view.subviews
         XCTAssertGreaterThan(subviews.firstIndex(of: vc.deal!.view)!, subviews.firstIndex(of: vc.deck!.view)!)
-        // Each is turned over on its way, from its back, unless Reduce Motion is on, though it shows its new side already
+        // Each just slides there, showing its face from the start, unless Reduce Motion is on
         if !UIAccessibility.isReduceMotionEnabled {
-            XCTAssertTrue(vc.deal!.cards.allSatisfy { $0.view.layer.animation(forKey: "turn") != nil })
+            XCTAssertTrue(vc.deal!.cards.allSatisfy { $0.view.layer.animation(forKey: "position") != nil })
         }
+        XCTAssertTrue(vc.deal!.cards.allSatisfy { $0.view.layer.animation(forKey: "turn") == nil })
         XCTAssertTrue(vc.deal!.cards.last!.view.image === vc.deal!.cards.last!.faceImage)
         XCTAssertTrue(vc.deal!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
     }
@@ -877,58 +878,26 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(vc.fub!.cards[0].view.image === Card.blankFaceImage)
     }
 
-    func testCafeRacersCoveredCardsShowOnlyTheirBarePaper() throws {
+    func testCafeRacersCoveredCardsShowBlankFacesLikeAnyOthers() throws {
         for _ in 0..<12 {
             vc.deal!.addCard(toadd: vc.deck!.getTopCard()!)
         }
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.redrawTable()
+        let slice = vc.deal!.cards[1].view.frame.minY - vc.deal!.cards[0].view.frame.minY
         UserDefaults.standard.set(CardFaces.racer.rawValue, forKey: CardFaces.pickedKey)
         defer {
             UserDefaults.standard.removeObject(forKey: CardFaces.pickedKey)
         }
-        for size in [CGSize(width: 390, height: 844), CGSize(width: 1024, height: 1366)] {
-            vc.view.frame = CGRect(origin: .zero, size: size)
-            vc.redrawTable()
-            for stack in [vc.fub!, vc.deal!] {
-                // Covered cards keep their faces, sitting so close that only the bare paper along their tops shows
-                XCTAssertTrue(stack.cards.allSatisfy { $0.view.image === $0.faceImage })
-                let card = stack.cards[0].view
-                let slice = stack.cards[1].view.frame.minY - card.frame.minY
-                XCTAssertGreaterThan(slice, 0)
-                let renderer = UIGraphicsImageRenderer(size: card.bounds.size)
-                for covered in stack.cards.dropLast() {
-                    let shown = renderer.image { _ in covered.faceImage.draw(in: card.bounds) }
-                    XCTAssertTrue(isBare(shown, rows: slice), "\(size) \(covered.rank) of \(covered.suit)")
-                }
-            }
-        }
-        // Blank faces come back with other faces
-        UserDefaults.standard.removeObject(forKey: CardFaces.pickedKey)
         vc.redrawTable()
-        XCTAssertTrue(vc.deal!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
-        XCTAssertEqual(vc.deal!.cards[1].view.frame.minY - vc.deal!.cards[0].view.frame.minY, CGFloat(CardStack.fannedSliceHeight))
-
-        // Whether the top rows of image, away from its rounded corners, are all paper
-        func isBare(_ image: UIImage, rows: CGFloat) -> Bool {
-            guard let cg = image.cgImage, let data = cg.dataProvider?.data as Data? else {
-                return false
-            }
-            let scale = image.scale
-            let inset = Int(image.size.width * Card.cornerRadiusFraction * scale)
-            let paper = [0xe2, 0xed, 0xf2]
-            for y in 0..<Int(rows * scale) {
-                for x in inset..<(cg.width - inset) {
-                    let at = y * cg.bytesPerRow + x * 4
-                    let channels = [data[at], data[at + 1], data[at + 2]].map(Int.init).sorted()
-                    if zip(channels, paper).contains(where: { abs($0 - $1) > 6 }) {
-                        return false
-                    }
-                }
-            }
-            return true
+        for stack in [vc.fub!, vc.deal!] {
+            XCTAssertTrue(stack.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+            XCTAssertTrue(stack.cards.last!.view.image === stack.cards.last!.faceImage)
         }
+        XCTAssertEqual(vc.deal!.cards[1].view.frame.minY - vc.deal!.cards[0].view.frame.minY, slice)
     }
 
-    func testTurningTheDealBackOverShowsEachCardsFaceThenItsBack() throws {
+    func testTurningTheDealBackOverSlidesItIntoTheDeckFaceDown() throws {
         try XCTSkipIf(UIAccessibility.isReduceMotionEnabled)
         while !vc.deck!.cards.isEmpty {
             vc.tapDeck()
@@ -936,16 +905,11 @@ final class Suze_SolitaireTests: XCTestCase {
         let deal = vc.deal!.cards
         vc.tapDeck()
         XCTAssertEqual(vc.deck!.cards, deal.reversed())
-        for (i, card) in vc.deck!.cards.enumerated() {
-            let group = try XCTUnwrap(card.view.layer.animation(forKey: "turn") as? CAAnimationGroup)
-            let sides = try XCTUnwrap(group.animations?.first { ($0 as? CAKeyframeAnimation)?.keyPath == "contents" } as? CAKeyframeAnimation)
-            XCTAssertEqual(sides.values?.count, 2)
-            XCTAssertTrue((sides.values![0] as! CGImage) === ViewController.sharp(card.faceImage, on: card.view))
-            XCTAssertTrue((sides.values![1] as! CGImage) === ViewController.sharp(Card.backImage, on: card.view))
-            // The deal's top card stays on top until they come round
-            let lift = try XCTUnwrap(group.animations?.first { ($0 as? CAKeyframeAnimation)?.keyPath == "zPosition" } as? CAKeyframeAnimation)
-            XCTAssertEqual((lift.values![0] as! CGFloat) - (lift.values![3] as! CGFloat), CGFloat(deal.count - i))
+        for card in vc.deck!.cards {
+            XCTAssertNotNil(card.view.layer.animation(forKey: "position"))
+            XCTAssertNil(card.view.layer.animation(forKey: "turn"))
         }
+        XCTAssertTrue(vc.deck!.cards.last!.view.image === Card.backImage)
     }
 
     func testOurOwnDecksBringTheirOwnBacksAndPaper() throws {
@@ -1567,8 +1531,6 @@ final class Suze_SolitaireTests: XCTestCase {
         // The card the new ones land on keeps its face, and the shadow it cast, until they're down, then goes blank,
         // blending into its new shadow over the end of their slide
         let landedOn = try XCTUnwrap(vc.deal!.cards.last)
-        // Turned over by now
-        landedOn.view.layer.removeAnimation(forKey: "turn")
         let cast = (opacity: landedOn.view.layer.shadowOpacity, path: landedOn.view.layer.shadowPath)
         XCTAssertEqual(cast.opacity, Card.shadowOpacity)
         vc.tapDeck()

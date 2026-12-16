@@ -91,26 +91,6 @@ class TableLayoutTest {
     }
 
     @Test
-    fun cafeRacersCoveredCardsShowOnlyTheirBarePaper() {
-        val table = Table.deal(Card.all.shuffled(Random(3)))
-        val bareTop = CardFaces.Racer.bareTop!!
-        for ((name, t) in windows) {
-            val racer = TableLayout(t.width, t.height, t.insets, density = 2.625f, bareTop = bareTop)
-            for (spot in listOf(Spot.Blind, Spot.Deal)) {
-                val slice = racer.slice(spot, 12)
-                assertTrue("$name: $spot $slice", slice > 0f && slice <= racer.cardHeight * bareTop)
-            }
-            // They keep their faces, but the deck's cards still show their paper edges
-            val placed = Placement.place(table, racer)
-            assertTrue(name, placed.filter { it.spot == Spot.Blind }.none { it.covered })
-            assertEquals(name, 33, placed.count { it.spot == Spot.Deck && it.covered })
-            // Other faces fan them as before, blank
-            assertEquals(name, TableLayout.FANNED_SLICE, TableLayout(t.width, t.height, t.insets).slice(Spot.Blind, 12), 0f)
-            assertTrue(name, Placement.place(table, TableLayout(t.width, t.height, t.insets)).filter { it.spot == Spot.Blind }.dropLast(1).all { it.covered })
-        }
-    }
-
-    @Test
     fun aCardLiftedOffTheBlindLeavesTheOneUnderCastingItsShadow() {
         val table = Table.deal(Card.all.shuffled(Random(3)))
         val blind = table.cards(Spot.Blind)

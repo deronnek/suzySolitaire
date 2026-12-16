@@ -56,7 +56,7 @@ extension ViewController {
         for card in showingBack {
             card.view.image = Card.backImage
         }
-        // Covered cards show their faces with some faces, blank ones with others
+        // Covered cards show blank faces in the paper of the faces picked
         self.fub?.updateFaces()
         self.deal?.updateFaces()
     }

@@ -782,8 +782,7 @@ class ViewController: UIViewController {
             }
             card.view.layer.removeAnimation(forKey: "position")
             card.view.layer.removeAnimation(forKey: "bounds")
-            // A card moved again, as by Undo, stops turning over or showing what it showed, and casts its shadow as it does now
-            card.view.layer.removeAnimation(forKey: "turn")
+            // A card moved again, as by Undo, stops showing what it showed, and casts its shadow as it does now
             card.view.layer.removeAnimation(forKey: "covering")
             self.coverings.removeValue(forKey: card.view.tag)?.stop()
             card.view.layer.removeAnimation(forKey: "shadow")
@@ -845,65 +844,8 @@ class ViewController: UIViewController {
     
     static let passageStepDuration: TimeInterval = 0.115
 
-    // How long a card dealt off the deck, or turned back into it, takes to slide and turn over
+    // How long a card dealt off the deck, or turned back into it, takes to slide there
     static let dealDuration: TimeInterval = 0.3
-
-    // The cards in the deck, and what every card shows, before a deal (see turnOverDealtCards)
-    func deckBeforeDeal() -> (deck: Set<Card>, images: [Card: UIImage?]) {
-        let cards = self.viewTagToCard.values.compactMap { $0 }
-        return (Set(self.deck?.cards ?? []), Dictionary(uniqueKeysWithValues: cards.map { ($0, $0.view.image) }))
-    }
-
-    // Turns over the cards a deal took off the deck, which leave it as a face-down packet, and those turned back into it:
-    // the deal turned over as a whole, so each shows its face, in the deal's order, until it comes round to its back
-    func turnOverDealtCards(since before: (deck: Set<Card>, images: [Card: UIImage?])) {
-        let deck = self.deck?.cards ?? []
-        let now = Set(deck)
-        let dealt = before.deck.subtracting(now).map { (card: $0, from: Optional(Card.backImage), to: UIImage?.none, under: 0) }
-        let returned = deck.enumerated().filter { !before.deck.contains($0.element) }
-            .map { (card: $0.element, from: Optional($0.element.faceImage), to: Optional(Card.backImage), under: deck.count - $0.offset) }
-        self.turnOver(dealt + returned)
-    }
-
-    // Turns over each card that came off the deck, or went back into it, as it slides there, from what it showed (its
-    // back, or its face) to what it shows now, or to, about its upright middle, as a card is turned over by hand.  It's
-    // all in the animation: the card already shows what it will, and is flat on the table, whatever happens while it
-    // turns.  Cards turned over together stack the other way up until they come round, each under cards above it.
-    func turnOver(_ cards: [(card: Card, from: UIImage?, to: UIImage?, under: Int)], duration: TimeInterval = ViewController.dealDuration) {
-        guard !UIAccessibility.isReduceMotionEnabled else {
-            return
-        }
-        var perspective = CATransform3DIdentity
-        perspective.m34 = -1 / 600
-        let turned = { (angle: CGFloat) in NSValue(caTransform3D: CATransform3DRotate(perspective, angle, 0, 1, 0)) }
-        for (card, from, to, under) in cards {
-            guard let from, from !== card.view.image || to != nil else {
-                continue
-            }
-            // Edge on halfway, when the other side comes round
-            let turn = CAKeyframeAnimation(keyPath: "transform")
-            turn.values   = [turned(0), turned(-.pi / 2), turned(.pi / 2), turned(0)]
-            turn.keyTimes = [0, 0.5, 0.5, 1]
-            turn.timingFunctions = [CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
-            // The side it showed, until then, and the side it comes round to, until it lands
-            let sides = CAKeyframeAnimation(keyPath: "contents")
-            sides.calculationMode = .discrete
-            sides.values   = [ViewController.sharp(from, on: card.view) as Any, (to ?? card.view.image).flatMap { ViewController.sharp($0, on: card.view) } as Any]
-            sides.keyTimes = [0, 0.5, 1]
-            // Held up off the table, so the side turning away doesn't go under the cards beside it
-            let width = card.view.bounds.width
-            let lift = CAKeyframeAnimation(keyPath: "zPosition")
-            lift.values   = [width + CGFloat(under), width + CGFloat(under), width, width]
-            lift.keyTimes = [0, 0.5, 0.5, 1]
-            let group = CAAnimationGroup()
-            group.animations = [turn, sides, lift]
-            group.duration   = duration
-            turn.duration  = duration
-            sides.duration = duration
-            lift.duration  = duration
-            card.view.layer.add(group, forKey: "turn")
-        }
-    }
 
     // Shows image on a card for a while, over what it shows
     // An image drawn at a view's size in the screen's pixels, to show on its layer in an animation.  The faces are drawn
@@ -1532,30 +1474,25 @@ class ViewController: UIViewController {
         }
         self.recordTurn()
         let frames = self.cardFrames()
-        let before = self.deckBeforeDeal()
         let shown  = self.deal?.cards.last
         defer {
             self.layOutAndSlide(from: frames, duration: ViewController.dealDuration)
-            self.turnOverDealtCards(since: before)
             // The card on top of the deal keeps its face while the new cards slide over it, as a card does, going
             // blank where they pass over it, so what peeks out from under them is blank by the time they land
             if let shown = shown, shown !== self.deal?.cards.last, self.viewTagToStack[shown.view.tag] ?? nil === self.deal,
                !UIAccessibility.isReduceMotionEnabled {
                 let hold = self.holding(shown.faceImage, on: shown.view, for: ViewController.dealDuration)
                 self.coverings.removeValue(forKey: shown.view.tag)?.stop()
-                // One still turning over itself, dealt a moment ago, just keeps its face until they land
-                if shown.view.layer.animation(forKey: "turn") == nil {
-                    let deal   = self.deal!.cards
-                    let movers = deal.firstIndex(of: shown).map { Array(deal[($0 + 1)...]) } ?? []
-                    let sweep  = CoveringSweep(card: shown, movers: movers, duration: ViewController.dealDuration)
-                    sweep.done = { [weak self] in
-                        if self?.coverings[shown.view.tag] === sweep {
-                            self?.coverings.removeValue(forKey: shown.view.tag)
-                        }
+                let deal   = self.deal!.cards
+                let movers = deal.firstIndex(of: shown).map { Array(deal[($0 + 1)...]) } ?? []
+                let sweep  = CoveringSweep(card: shown, movers: movers, duration: ViewController.dealDuration)
+                sweep.done = { [weak self] in
+                    if self?.coverings[shown.view.tag] === sweep {
+                        self?.coverings.removeValue(forKey: shown.view.tag)
                     }
-                    self.coverings[shown.view.tag] = sweep
-                    hold.delegate = sweep
                 }
+                self.coverings[shown.view.tag] = sweep
+                hold.delegate = sweep
                 shown.view.layer.add(hold, forKey: "covering")
             }
         }

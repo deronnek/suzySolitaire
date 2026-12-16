@@ -1,9 +1,7 @@
 package net.dseelig.suzesolitaire.ui
 
-import android.animation.ValueAnimator
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -125,9 +123,8 @@ fun TableScreen(vm: GameViewModel, onHowToPlay: () -> Unit, onStats: () -> Unit,
                 safe.getRight(this, direction).toDp().value, safe.getBottom(this).toDp().value)
         }
         val variant = vm.game.table.variant
-        val bareTop = vm.cardFaces.bareTop
-        val layout = remember(maxWidth, maxHeight, insets, variant, density, bareTop) {
-            TableLayout(maxWidth.value, maxHeight.value, insets, variant, density.density, bareTop)
+        val layout = remember(maxWidth, maxHeight, insets, variant, density) {
+            TableLayout(maxWidth.value, maxHeight.value, insets, variant, density.density)
         }
         Table(vm, layout, closingPress)
         Controls(vm, layout, onHowToPlay, onStats, onChooseCardBack)
@@ -224,27 +221,26 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
     val draggedCards = drag?.let { d -> game.table.cards(d.from).drop(d.index).toSet() }.orEmpty()
     val selected = vm.selection?.let { (spot, index) -> game.table.cards(spot).drop(index).toSet() }.orEmpty()
 
-    // Each card's slide and turn, so a card covered by cards dealt over it can see where they are (see Covering)
+    // Each card's slide, so a card covered by cards dealt over it can see where they are (see Covering)
     val anims = remember { HashMap<Card, Animatable<Offset, AnimationVector2D>>() }
-    val turns = remember { HashMap<Card, Animatable<Float, AnimationVector1D>>() }
     // Keyed by card, so each card keeps its slide as it moves between stacks
     for (p in placed) key(p.card.id) {
         val target = Offset(p.box.left, p.box.top)
         val anim = remember { Animatable(target, Offset.VectorConverter) }
         anims[p.card] = anim
-        // A card dealt off the deck, or turned back into it, turns over as it goes, about its upright middle, as a card is
-        // turned over by hand: from 180 degrees, showing the side it showed before, to 0
+        // A card dealt off the deck shows its face from the start, and one turned back into it its back, as it slides
+        // there.  One going back in passes over the rest until it's in.
         val inDeck = p.spot.pile == Pile.Deck
         var wasInDeck by remember { mutableStateOf(inDeck) }
         val dealt = inDeck != wasInDeck
-        val turn = remember { Animatable(0f) }
-        turns[p.card] = turn
+        var entering by remember { mutableStateOf(false) }
         LaunchedEffect(inDeck) {
             if (inDeck != wasInDeck) {
                 wasInDeck = inDeck
-                if (!resized && ValueAnimator.areAnimatorsEnabled()) {
-                    turn.snapTo(180f)
-                    turn.animateTo(0f, tween(DEAL_MS, easing = FastOutSlowInEasing))
+                entering = inDeck
+                if (inDeck) {
+                    delay(DEAL_MS.toLong())
+                    entering = false
                 }
             }
         }
@@ -295,14 +291,8 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
         val shadow by animateFloatAsState(if (casts) 1f else 0f,
             if (casts || moving || resized) snap() else keyframes { durationMillis = slideMs; 1f at slideMs * 6 / 10 }, label = "shadow")
         val faceArt = faces
-        // Until it's edge on, a card being turned over shows the side it showed before: its back as it leaves the deck,
-        // its face as it goes back
-        // (from the moment it's dealt, before the turn gets going)
-        val turned = if (dealt) 180f else turn.value
-        val before = turned > 90f
         val image = when {
             faceArt == null -> null
-            before -> if (inDeck) faceArt.faces[p.card.face] else faceArt.back
             p.faceUp -> faceArt.faces[p.card.face]
             else -> faceArt.back
         }
@@ -311,13 +301,9 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
             .offset { (anim.value + offset).let { IntOffset(it.x.dp.roundToPx(), it.y.dp.roundToPx()) } }
             .size(p.box.width.dp, p.box.height.dp)
             // Moving cards pass over the rest, but for the deck's cards settling into its thinner layers, which would
-            // come over its top card.  The deal turned back over keeps its order until its cards come round.
-            .zIndex(if (dragging) 10_000f + p.index else if (anim.isRunning && (!inDeck || turn.isRunning)) 5_000f + p.z - (if (inDeck && before) 2f * p.index else 0f) else p.z)
-            .graphicsLayer {
-                rotationZ = shake
-                rotationY = if (before) 180f - turned else -turned
-                cameraDistance = 12 * this.density
-            }
+            // come over its top card
+            .zIndex(if (dragging) 10_000f + p.index else if (anim.isRunning && (!inDeck || entering)) 5_000f + p.z else p.z)
+            .graphicsLayer { rotationZ = shake }
             .then(if (shadow > 0f) Modifier.dropShadow(corner, Shadow(radius = 3.dp, color = Color.Black.copy(alpha = 0.35f * shadow))) else Modifier)
             .clip(corner)
             .background(cardFaces.paper)
@@ -329,14 +315,13 @@ private fun Table(vm: GameViewModel, layout: TableLayout, closingPress: MutableS
             if (image != null) {
                 Image(image, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
             }
-            // Nor while it's turning: a card going back into the deck shows its face, then its back, until it lands
-            if (blank > 0f && !(dealt || turn.isRunning)) {
+            if (blank > 0f) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = blank }.background(cardFaces.paper))
             }
-            if (coveredBy.isNotEmpty() && !before) {
+            if (coveredBy.isNotEmpty()) {
                 Box(Modifier.fillMaxSize().drawBehind {
                     val paper = cardFaces.paper
-                    if (!cover.whole && Covering.sweep(cover.swept, cover.from, anim.value + offset, coveredBy, anims, turns, this.density)) {
+                    if (!cover.whole && Covering.sweep(cover.swept, cover.from, anim.value + offset, coveredBy, anims, this.density)) {
                         clipPath(cover.swept) { drawRect(paper) }
                     }
                     else {

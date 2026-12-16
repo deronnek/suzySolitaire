@@ -54,8 +54,7 @@ object Placement {
                     box = layout.cardBox(spot, i, cards.size, hidden),
                     z = spotNumber * 100f + i,
                     faceUp = table.isFaceUp(spot, i),
-                    // Faces with a bare top margin show it rather than a blank face
-                    covered = (spot.pile == Pile.Deck || (spot.pile == Pile.Blind || spot.pile == Pile.Deal) && layout.bareTop == null) &&
+                    covered = (spot.pile == Pile.Blind || spot.pile == Pile.Deal || spot.pile == Pile.Deck) &&
                         !top && !uncovered,
                     shadowed = !closeTogether || top || uncovered || i == 0 || i == hidden,
                     layer = spot.pile == Pile.Deck && i > 0 && !top,

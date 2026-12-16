@@ -1,13 +1,10 @@
 package net.dseelig.suzesolitaire.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import net.dseelig.suzesolitaire.game.Card
-import kotlin.math.abs
-import kotlin.math.cos
 
 // A card covered by cards dealt over it goes blank only where they've passed over it, as they pass (see TableScreen)
 object Covering {
@@ -30,11 +27,10 @@ object Covering {
     }
 
     // Adds what each of the cards over a covered card at at covers now, and covered on its way from where it was last
-    // drawn, to swept, in the covered card's pixels, narrowing as they turn over.  Whether any of them is still on its
+    // drawn, to swept, in the covered card's pixels.  Whether any of them is still on its
     // way; once they're all down, the whole card is blank.
     fun sweep(swept: Path, from: HashMap<Card, List<Offset>>, at: Offset, over: List<Placed>,
-              anims: Map<Card, Animatable<Offset, AnimationVector2D>>, turns: Map<Card, Animatable<Float, AnimationVector1D>>,
-              density: Float): Boolean {
+              anims: Map<Card, Animatable<Offset, AnimationVector2D>>, density: Float): Boolean {
         var moving = false
         for (p in over) {
             val now = anims[p.card]?.value ?: continue
@@ -42,11 +38,9 @@ object Covering {
                 continue
             }
             moving = true
-            val turned = turns[p.card]?.value ?: 0f
-            val width = p.box.width * abs(cos(Math.toRadians(turned.toDouble()))).toFloat()
-            val left = (now.x - at.x + (p.box.width - width) / 2) * density
+            val left = (now.x - at.x) * density
             val top = (now.y - at.y) * density
-            val right = left + width * density
+            val right = left + p.box.width * density
             val bottom = top + p.box.height * density
             val quad = listOf(Offset(left, top), Offset(right, top), Offset(right, bottom), Offset(left, bottom))
             val hull = hull(quad + from[p.card].orEmpty())

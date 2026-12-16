@@ -87,13 +87,6 @@ enum CardFaces: String, CaseIterable {
         }
     }
 
-    // For faces with nothing printed along their top margin, how far down it goes, as a fraction of the card's height:
-    // the covered cards of the blind and deal sit closer than this, so only their bare paper shows, and they keep their
-    // faces rather than showing blank ones.  Café Racer's ink starts 8 of the card's 242.67 units down (its queens).
-    var bareTop: CGFloat? {
-        self == .racer ? 8 / 242.6669922 : nil
-    }
-
     // The back that comes with the faces, shown unless the player picks a photo, or nil for the game's usual back
     var backImageName: String? {
         switch self {
