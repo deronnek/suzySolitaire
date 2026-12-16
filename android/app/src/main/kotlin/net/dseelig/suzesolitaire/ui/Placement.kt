@@ -54,7 +54,9 @@ object Placement {
                     box = layout.cardBox(spot, i, cards.size, hidden),
                     z = spotNumber * 100f + i,
                     faceUp = table.isFaceUp(spot, i),
-                    covered = (spot.pile == Pile.Blind || spot.pile == Pile.Deal || spot.pile == Pile.Deck) &&
+                    // A squared deal, as in Klondike, shows nothing of the cards under its top one, so they keep
+                    // their faces, and cards dealt over them just cover them
+                    covered = (spot.pile == Pile.Deck || (spot.pile == Pile.Blind || spot.pile == Pile.Deal) && layout.slice(spot, cards.size, hidden) > 0f) &&
                         !top && !uncovered,
                     shadowed = !closeTogether || top || uncovered || i == 0 || i == hidden,
                     layer = spot.pile == Pile.Deck && i > 0 && !top,

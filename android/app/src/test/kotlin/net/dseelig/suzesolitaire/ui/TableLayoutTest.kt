@@ -3,6 +3,8 @@ package net.dseelig.suzesolitaire.ui
 import net.dseelig.suzesolitaire.game.Card
 import net.dseelig.suzesolitaire.game.Spot
 import net.dseelig.suzesolitaire.game.Table
+import net.dseelig.suzesolitaire.game.Variant
+import net.dseelig.suzesolitaire.game.deal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -88,6 +90,22 @@ class TableLayoutTest {
         assertEquals(listOf(true), deck.filter { !it.covered }.map { it.index == deck.lastIndex && !it.layer })
         assertEquals((1 until deck.lastIndex).toList(), deck.filter { it.layer }.map { it.index })
         assertEquals(listOf(deck.lastIndex), deck.filter { it.overLayers }.map { it.index })
+    }
+
+    @Test
+    fun klondikesSquaredDealKeepsItsCardsFaces() {
+        var table = Table.deal(Variant.Klondike, Random(3))
+        repeat(3) { table = table.dealt() }
+        for ((name, t) in windows) {
+            val layout = TableLayout(t.width, t.height, t.insets, Variant.Klondike)
+            val deal = Placement.place(table, layout).filter { it.spot == Spot.Deal }
+            assertTrue(name, deal.size > 1)
+            assertTrue(name, deal.none { it.covered })
+        }
+        // Suze's fanned deal still shows blank faces under its top card
+        var suze = Table.deal(Card.all.shuffled(Random(3)))
+        repeat(3) { suze = suze.dealt() }
+        assertTrue(Placement.place(suze, windows[0].second).filter { it.spot == Spot.Deal }.dropLast(1).all { it.covered })
     }
 
     @Test

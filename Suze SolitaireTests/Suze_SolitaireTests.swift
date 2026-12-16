@@ -1647,7 +1647,7 @@ final class Suze_SolitaireTests: XCTestCase {
         }
         for stack in [vc.deal, vc.fub].compactMap({ $0 }) where !stack.cards.isEmpty {
             XCTAssertTrue(stack.cards.last!.view.image === stack.cards.last!.faceImage, "\(after): \(stack.stackType)'s top card")
-            XCTAssertTrue(stack.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage }, "\(after): \(stack.stackType)'s covered cards")
+            XCTAssertTrue(stack.cards.dropLast().allSatisfy { $0.view.image === (stack.squared ? $0.faceImage : Card.blankFaceImage) }, "\(after): \(stack.stackType)'s covered cards")
         }
         if let top = vc.deck?.cards.last {
             XCTAssertTrue(top.view.image === Card.backImage, "\(after): the deck's top card")
@@ -1697,6 +1697,21 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertNil(vc.tableTapStart, "a touch on the blind isn't a tap on the table")
         vc.beginTouch(at: .zero, on: fub.cards.last!.view)
         XCTAssertTrue(vc.activeCard === fub.cards.last)
+    }
+
+    // Klondike's deal is squared, so nothing of the cards under its top one shows, and they keep their faces rather than
+    // going blank as cards are dealt over them
+    func testKlondikesSquaredDealKeepsItsCardsFaces() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.switchGame(to: .klondike)
+        vc.redrawTable()
+        for _ in 0..<3 {
+            vc.tapDeck()
+        }
+        let deal = vc.deal!.cards
+        XCTAssertGreaterThan(deal.count, 1)
+        XCTAssertTrue(vc.deal!.squared)
+        XCTAssertTrue(deal.allSatisfy { $0.view.image === $0.faceImage })
     }
 
     // A card that can't be picked up, dragged onto a column, leaves the table as it was, even as the first touch since

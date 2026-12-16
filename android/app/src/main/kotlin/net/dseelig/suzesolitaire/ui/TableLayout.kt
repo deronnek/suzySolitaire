@@ -197,7 +197,8 @@ class TableLayout(val width: Float, val height: Float, val insets: Insets = Inse
             Pile.Upper -> if (variant == Variant.Suze) baseSlice else 0f
             Pile.Deck, Pile.Cell -> 0f
         }
-        if (spot.pile == Pile.Upper || spot.pile == Pile.Deck || spot.pile == Pile.Cell || count < 2) {
+        // A squared stack stays squared, however many cards it holds
+        if (spot.pile == Pile.Upper || spot.pile == Pile.Deck || spot.pile == Pile.Cell || count < 2 || base == 0f) {
             return base
         }
         val room = (if (spot.pile == Pile.Lower) lowerBottom else tableBottom) - origin(spot).second - cardHeight
