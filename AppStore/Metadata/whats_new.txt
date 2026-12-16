@@ -1,8 +1,4 @@
-• FreeCell: drag a run onto another column and watch it travel there a card at a time, through the free cells and empty columns, the way the rules move it.
-• FreeCell's Hint now finds a way to win from where you are and leads you along it, a move at a time. If the game can't be won any more, it says so, with Undo back to where it still could be.
-• Smarter hints in the other games: Hint looks a few moves ahead, always has something to suggest while anything new can be done, and never sends you round in circles.
-• Unlimited Undo now takes you back to the start of the game even after the app has been closed.
-• How to Play shows each game's name and a little of its history, with tabs for the other games' rules.
-• A new dark-mode app icon.
-• Swipes from the screen edge for Undo and Hint start only below the cards, so dragging cards near the edge no longer triggers them.
-• Fixes a crash when dragging cards that can't move.
+• Suze: tap the deal to spread it out and see every card in it.
+• The deck now looks as thick as it is, and gets thinner with every deal.
+• Smoother dealing: cards slide off the deck face up and settle cleanly over the deal.
+• FreeCell: runs travel through the free cells and empty columns faster.
