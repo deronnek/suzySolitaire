@@ -1092,6 +1092,28 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertEqual(vc.score, score + 5 * 16 + 250)
     }
 
+    // In Klondike, a card Auto Moves puts up turns over the face-down card under it, as a move by hand does
+    func testAutoMovesTurnOverTheCardTheyUncover() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let column = cards("5H AS"), king = cards("KS")
+        let rest = PlayingCard.all.filter { !(column + king).contains($0) }
+        let table = Table(blind: [], deck: rest, deal: [], upper: Array(repeating: [], count: 4),
+                          lower: [column, king] + Array(repeating: [], count: 5), starter: 1, variant: .klondike,
+                          hidden: [1, 0, 0, 0, 0, 0, 0])
+        XCTAssertTrue(table.isValid)
+        vc.clearTable()
+        vc.build(table)
+        vc.redrawTable()
+        vc.autoMoves = true
+        vc.finishTurn()
+        waitUntil { !self.vc.autoMoving }
+        XCTAssertEqual(vc.suitStacks.map { $0!.cards.count }.reduce(0, +), 1)
+        let uncovered = try! XCTUnwrap(vc.cardStacks[0]!.cards.last)
+        XCTAssertEqual(vc.cardStacks[0]!.hidden, 0)
+        XCTAssertTrue(uncovered.faceUp)
+        XCTAssertTrue(uncovered.view.image === uncovered.faceImage)
+    }
+
     func testDealingWhileAutoMovesAreGoingAddsToThem() {
         setUpBoard(lower: deadLowerStacks(), deck: [take(1, .Hearts)], fub: [take(1, .Clubs)])
         vc.autoMoves = true
