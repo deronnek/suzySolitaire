@@ -325,6 +325,9 @@ data class Table(
         if (variant != Variant.Suze) {
             return patiencePlayState(seen)
         }
+        if (!mightGetFurther()) {
+            return PlayState.Stuck
+        }
         if (findMove()?.let { usefulMove(it, seen) } == true || plan(seen, lasting = seen.size >= WANDER_LIMIT) != null) {
             return PlayState.CanPlay
         }

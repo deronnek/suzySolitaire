@@ -1301,10 +1301,12 @@ final class Suze_SolitaireTests: XCTestCase {
     func testSwappingARunBetweenMatchingCardsIsntAMove() {
         // The 5 of Spades could go from the 6 of Diamonds to the 6 of Hearts, but that only swaps the red sixes
         setUpBoard(lower: [[take(6, .Diamonds), take(5, .Spades)], [take(6, .Hearts)], [take(9, .Clubs)], [take(9, .Diamonds)]])
+        XCTAssertNil(vc.table().findMove())
         XCTAssertEqual(vc.playState(), .stuck)
-        // Off the Jack, it uncovers a new card
+        // Off the Jack, it uncovers a new card, though nothing ever goes up after it, so there are still no moves left
         setUpBoard(lower: [[take(11, .Clubs), take(5, .Spades)], [take(6, .Hearts)], [take(9, .Clubs)], [take(9, .Diamonds)]])
-        XCTAssertEqual(vc.playState(), .canPlay)
+        XCTAssertNotNil(vc.table().findMove())
+        XCTAssertEqual(vc.playState(), .stuck)
     }
 
     func testNoMovesBannerFollowsTheGameAndTheMenu() throws {
@@ -2729,6 +2731,21 @@ extension Suze_SolitaireTests {
             let rank = ["A": 1, "J": 11, "Q": 12, "K": 13][String(word.dropLast())] ?? Int(word.dropLast())!
             return PlayingCard.of(rank, Array("CDHS").firstIndex(of: word.last!)!)
         }
+    }
+
+    // A lost Klondike game, from a player's screenshot: the deck gone through, only the 9 of Diamonds in the deal, and the
+    // cards that could get anywhere face down under runs with no red Queen or empty column to go to.  Its runs can be
+    // shuffled about, but Hint doesn't, and it's No moves left at once (the Android app's tests have the same table).
+    func testHintDoesntShuffleCardsAboutWhenNothingGetsFurther() {
+        let table = Table(blind: [], deck: [], deal: cards("9D"), upper: [cards("AS 2S 3S 4S"), cards("AD"), cards("AH 2H 3H 4H 5H 6H"), cards("AC")],
+                          lower: [cards("KD QS"), cards("KS"), cards("7H 6S 5D 4C 3D"), cards("5S 8S JS 10D 9S 8D 7S"), cards("KC"),
+                                  cards("KH QC JD 10C 9H 8C 7D 6C"), cards("10S JH QH 2D QD 2C JC 10H 9C 8H 7C 6D 5C 4D 3C")],
+                          starter: 1, variant: .klondike, hidden: [0, 0, 0, 2, 0, 0, 6])
+        XCTAssertTrue(table.isValid)
+        XCTAssertFalse(table.candidateMoves().isEmpty)
+        XCTAssertFalse(table.canGetFurther())
+        XCTAssertNil(table.hint())
+        XCTAssertEqual(table.playState(), .stuck)
     }
 
     // A game where no single move got anywhere, though moving the 9 of Hearts to the free cell lets the 5 of Clubs onto the

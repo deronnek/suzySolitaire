@@ -13,13 +13,16 @@ private const val PLAN_DEPTH = 3
 private const val PLAN_TABLES = 400
 // How many tables a game goes through without getting lastingly further before Hint suggests only moves that do
 const val WANDER_LIMIT = 60
+// How many tables canGetFurther looks through before taking it that the game still could
+private const val REACH_LIMIT = 300
 
 // What Hint suggests.  In FreeCell, the moves that win, if the solver finds them (see FreeCellSolver), or that it can't
 // be won, so Hint can say so rather than lead on to a loss.  Otherwise, so it always has something while anything new can be done: a move that gets somewhere (see findMove); failing that, a few
 // moves that together get somewhere (see plan); then dealing, if a card the deck turns up could be played; then any
 // other move; then dealing anyway.  None of them leads back to a table in seen, the ones the game has been through
 // since it last got lastingly further (see Visited), so following hints never goes round in circles.  Nor do they wander on without getting anywhere: once seen reaches WANDER_LIMIT, Hint suggests only moves
-// that get lastingly further, and if there's none, there's no hint, and no moves left.
+// that get lastingly further, and if there's none, there's no hint, and no moves left.  Nor is there when no table it
+// could lead to gets lastingly further, however the cards are shuffled about (see canGetFurther).
 fun Table.hint(seen: Set<Table> = emptySet()): Hint? {
     if (variant == Variant.FreeCell) {
         when (val outcome = FreeCellSolver(this).solve()) {
@@ -28,6 +31,11 @@ fun Table.hint(seen: Set<Table> = emptySet()): Hint? {
             FreeCellSolver.Outcome.Lost -> if (candidateMoves().isNotEmpty()) return Hint.CantWin
             FreeCellSolver.Outcome.Unknown -> {}
         }
+    }
+    // Nor does it shuffle cards about when nothing it could lead to ever gets further (FreeCell's solver has already
+    // said whether it can)
+    if (variant != Variant.FreeCell && !mightGetFurther()) {
+        return null
     }
     val wandering = seen.size >= WANDER_LIMIT
     findMove()?.takeIf { usefulMove(it, seen, wandering) }?.let { return Hint.Moves(listOf(it)) }
@@ -40,6 +48,34 @@ fun Table.hint(seen: Set<Table> = emptySet()): Hint? {
     }
     anyMove(seen)?.let { return Hint.Moves(listOf(it)) }
     return if (canDeal && dealt() !in seen) Hint.Deal else null
+}
+
+// Whether the game can still get lastingly further: soon, by findMove's move, a few moves (see plan) or dealing, or
+// else, looking through every table it can reach, at all
+internal fun Table.mightGetFurther(): Boolean {
+    findMove()?.let { if (move(it.from, it.index, it.to).settledFurtherThan(this)) return true }
+    return plan(lasting = true) != null || dealHelps() || canGetFurther()
+}
+
+// Whether any table moves and deals can reach from this one gets lastingly further (see settledFurtherThan), looking
+// through up to REACH_LIMIT of them; past that, it might
+internal fun Table.canGetFurther(): Boolean {
+    val reached = hashSetOf(this)
+    val frontier = ArrayDeque(listOf(this))
+    while (frontier.isNotEmpty()) {
+        val table = frontier.removeLast()
+        val next = table.candidateMoves().map { table.move(it.from, it.index, it.to) } + (if (table.canDeal) listOf(table.dealt()) else emptyList())
+        for (after in next) {
+            if (!reached.add(after)) {
+                continue
+            }
+            if (after.settledFurtherThan(this) || reached.size >= REACH_LIMIT) {
+                return true
+            }
+            frontier.addLast(after)
+        }
+    }
+    return false
 }
 
 // Whether findMove's move is worth a hint: it doesn't lead back to a table in seen, and once the game is wandering, it

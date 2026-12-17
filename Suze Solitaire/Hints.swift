@@ -18,6 +18,8 @@ extension Table {
     static let planTables = 400
     // How many tables a game goes through without getting lastingly further before Hint suggests only moves that do
     static let wanderLimit = 60
+    // How many tables canGetFurther looks through before taking it that the game still could
+    static let reachLimit = 300
 
     // What Hint suggests.  In FreeCell, the moves that win, if the solver finds them (see FreeCellSolver), or that it
     // can't be won, so Hint can say so rather than lead on to a loss.  Otherwise,
@@ -26,7 +28,9 @@ extension Table {
     // turns up could be played; then any other move; then dealing anyway.  None of them leads back to a table in seen,
     // the ones the game has been through since it last got lastingly further (see Visited), so following hints never
     // goes round in circles.  Nor do they wander on without getting anywhere: once seen reaches wanderLimit, Hint
-    // suggests only moves that get lastingly further, and if there's none, there's no hint, and no moves left.
+    // suggests only moves that get lastingly further, and if there's none, there's no hint, and no moves left.  Nor is
+    // there when no table it could lead to gets lastingly further, however the cards are shuffled about (see
+    // canGetFurther).
     func hint(seen: Set<Table> = []) -> Hint? {
         if self.variant == .freeCell {
             switch FreeCellSolver(self).solve() {
@@ -35,6 +39,11 @@ extension Table {
                 case .lost where !self.candidateMoves().isEmpty: return .cantWin
                 default:                                         break
             }
+        }
+        // Nor does it shuffle cards about when nothing it could lead to ever gets further (FreeCell's solver has
+        // already said whether it can)
+        guard self.variant == .freeCell || self.mightGetFurther() else {
+            return nil
         }
         let wandering = seen.count >= Table.wanderLimit
         if let move = self.findMove(), self.isUseful(move, seen: seen) {
@@ -90,6 +99,35 @@ extension Table {
             frontier = next
         }
         return nil
+    }
+
+    // Whether the game can still get lastingly further: soon, by findMove's move, a few moves (see plan) or dealing,
+    // or else, looking through every table it can reach, at all
+    func mightGetFurther() -> Bool {
+        if let move = self.findMove(), self.move(move).settledFurther(than: self) {
+            return true
+        }
+        return self.plan(lasting: true) != nil || self.dealHelps() || self.canGetFurther()
+    }
+
+    // Whether any table moves and deals can reach from this one gets lastingly further (see settledFurther), looking
+    // through up to reachLimit of them; past that, it might
+    func canGetFurther() -> Bool {
+        var reached: Set<Table> = [self]
+        var frontier = [self]
+        while let table = frontier.popLast() {
+            var next = table.candidateMoves().map { table.move($0) }
+            if table.canDeal {
+                next.append(table.dealt())
+            }
+            for after in next where reached.insert(after).inserted {
+                if after.settledFurther(than: self) || reached.count >= Table.reachLimit {
+                    return true
+                }
+                frontier.append(after)
+            }
+        }
+        return false
     }
 
     // Whether a move got somewhere from start: lastingly (see settledFurther), or by emptying a lower stack

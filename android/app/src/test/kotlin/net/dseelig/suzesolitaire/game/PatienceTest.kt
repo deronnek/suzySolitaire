@@ -19,6 +19,32 @@ class PatienceTest {
         return Table(emptyList(), Card.all - used.toSet(), deal, upper, columns, 1, Variant.Klondike, hidden = List(7) { 0 })
     }
 
+    // A lost Klondike game, from a player's screenshot: the deck gone through, only the 9 of Diamonds in the deal, and
+    // the cards that could get anywhere face down under runs with no red Queen or empty column to go to.  Its runs can
+    // be shuffled about, but Hint doesn't, and it's No moves left at once.
+    @Test
+    fun hintDoesntShuffleCardsAboutWhenNothingGetsFurther() {
+        val c = ::card
+        val lower = listOf(
+            listOf(c(13, Suit.Diamonds, 0), c(12, Suit.Spades, 0)),
+            listOf(c(13, Suit.Spades, 0)),
+            listOf(c(7, Suit.Hearts, 0), c(6, Suit.Spades, 0), c(5, Suit.Diamonds, 0), c(4, Suit.Clubs, 0), c(3, Suit.Diamonds, 0)),
+            listOf(c(5, Suit.Spades, 0), c(8, Suit.Spades, 0), c(11, Suit.Spades, 0), c(10, Suit.Diamonds, 0), c(9, Suit.Spades, 0), c(8, Suit.Diamonds, 0), c(7, Suit.Spades, 0)),
+            listOf(c(13, Suit.Clubs, 0)),
+            listOf(c(13, Suit.Hearts, 0), c(12, Suit.Clubs, 0), c(11, Suit.Diamonds, 0), c(10, Suit.Clubs, 0), c(9, Suit.Hearts, 0), c(8, Suit.Clubs, 0), c(7, Suit.Diamonds, 0), c(6, Suit.Clubs, 0)),
+            listOf(c(10, Suit.Spades, 0), c(11, Suit.Hearts, 0), c(12, Suit.Hearts, 0), c(2, Suit.Diamonds, 0), c(12, Suit.Diamonds, 0), c(2, Suit.Clubs, 0),
+                   c(11, Suit.Clubs, 0), c(10, Suit.Hearts, 0), c(9, Suit.Clubs, 0), c(8, Suit.Hearts, 0), c(7, Suit.Clubs, 0), c(6, Suit.Diamonds, 0), c(5, Suit.Clubs, 0), c(4, Suit.Diamonds, 0), c(3, Suit.Clubs, 0)))
+        val upper = listOf((1..4).map { c(it, Suit.Spades, 0) }, listOf(c(1, Suit.Diamonds, 0)), (1..6).map { c(it, Suit.Hearts, 0) }, listOf(c(1, Suit.Clubs, 0)))
+        val table = Table(emptyList(), emptyList(), listOf(c(9, Suit.Diamonds, 0)), upper, lower, 1, Variant.Klondike, hidden = listOf(0, 0, 0, 2, 0, 0, 6))
+        assertEquals(52, (lower + upper).flatten().size + 1)
+        assertTrue(table.candidateMoves().isNotEmpty())
+        assertFalse(table.canGetFurther())
+        assertNull(table.hint())
+        assertEquals(PlayState.Stuck, table.playState())
+        // A table that can still get somewhere does
+        assertTrue(Table.deal(Variant.Klondike, Random(1)).canGetFurther())
+    }
+
     @Test
     fun dealsEachGame() {
         val klondike = Table.deal(Variant.Klondike, Random(1))
@@ -402,9 +428,12 @@ class PatienceTest {
                     table = if (move != null && random.nextInt(4) != 0) table.move(move.from, move.index, move.to) else table.dealt()
                     assertTrue("$variant after $move", table.isValid)
                     assertNotNull(table.playState())
-                    // A hint whenever anything at all can be done, and its moves can be made in turn
+                    // A hint whenever anything can be done that could lead somewhere (or, in FreeCell, that it can't be
+                    // won), and its moves can be made in turn
                     val next = table.hint()
-                    assertEquals("$variant hint", table.candidateMoves().isNotEmpty() || table.canDeal, next != null)
+                    if (next != Hint.CantWin) {
+                        assertEquals("$variant hint", (table.candidateMoves().isNotEmpty() || table.canDeal) && (variant == Variant.FreeCell || table.mightGetFurther()), next != null)
+                    }
                     if (next is Hint.Moves) {
                         next.moves.fold(table) { t, m -> assertTrue("$variant plan $m", t.canMove(m.from, m.index, m.to)); t.move(m.from, m.index, m.to) }
                     }

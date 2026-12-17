@@ -428,6 +428,9 @@ struct Table: Hashable {
         if self.variant != .suze {
             return self.patiencePlayState(seen: seen)
         }
+        guard self.mightGetFurther() else {
+            return .stuck
+        }
         if self.findMove().map({ self.isUseful($0, seen: seen) }) == true || self.plan(seen: seen, lasting: seen.count >= Table.wanderLimit) != nil {
             return .canPlay
         }

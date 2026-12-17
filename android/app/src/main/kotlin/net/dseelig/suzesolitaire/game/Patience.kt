@@ -272,6 +272,10 @@ internal val Table.patienceWinIsCertain: Boolean
     }
 
 internal fun Table.patiencePlayState(seen: Set<Table>): PlayState {
+    // FreeCell says when it can't be won (see hint)
+    if (variant != Variant.FreeCell && !mightGetFurther()) {
+        return PlayState.Stuck
+    }
     if (findMove()?.let { usefulMove(it, seen) } == true || plan(seen, lasting = seen.size >= WANDER_LIMIT) != null) {
         return PlayState.CanPlay
     }
