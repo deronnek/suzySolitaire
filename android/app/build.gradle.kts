@@ -20,7 +20,7 @@ android {
         targetSdk = 36
         // scripts/play-upload.sh passes a build number made from the date and time
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
-        versionName = "1.03"
+        versionName = "1.04"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
