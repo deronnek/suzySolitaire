@@ -228,7 +228,7 @@ private fun MainPage(vm: GameViewModel, onDismiss: () -> Unit, onHowToPlay: () -
     ToggleItem("Highlight Drop Spot", vm.highlightsDrops, vm::toggleHighlightsDrops)
     HorizontalDivider()
     PageItem("Game", vm.variant.title) { onPage(MenuPage.Game) }
-    if (vm.variant == Variant.Suze) {
+    if (Dealing.offered(vm.variant)) {
         PageItem("Dealing", vm.dealing.title) { onPage(MenuPage.Dealing) }
     }
     PageItem("Cards") { onPage(MenuPage.Cards) }

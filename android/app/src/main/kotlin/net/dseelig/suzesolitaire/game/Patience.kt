@@ -18,16 +18,19 @@ import kotlin.random.Random
 //
 // A face-down card at the top of a column turns over by itself.
 
+// Klondike dealt from shuffled: the columns from the first 28 cards, a column at a time, and the rest the deck, the last
+// card on top
+fun Table.Companion.klondike(shuffled: List<Card>, draw: Int = 1): Table {
+    var next = 0
+    val lower = (0 until 7).map { i -> shuffled.subList(next, next + i + 1).toList().also { next += i + 1 } }
+    return Table(blind = emptyList(), deck = shuffled.drop(next), deal = emptyList(), upper = List(4) { emptyList() }, lower = lower,
+                 starter = 1, variant = Variant.Klondike, hidden = (0 until 7).toList(), draw = draw)
+}
+
 // Deals a new game of variant (not Suze) from random.  Spider plays with suits suits, and Klondike deals draw cards at
 // a time.
 fun Table.Companion.deal(variant: Variant, random: Random, suits: Int = 4, draw: Int = 1): Table = when (variant) {
-    Variant.Klondike -> {
-        val cards = Card.all.shuffled(random)
-        var next = 0
-        val lower = (0 until 7).map { i -> cards.subList(next, next + i + 1).toList().also { next += i + 1 } }
-        Table(blind = emptyList(), deck = cards.drop(next), deal = emptyList(), upper = List(4) { emptyList() }, lower = lower,
-              starter = 1, variant = variant, hidden = (0 until 7).toList(), draw = draw)
-    }
+    Variant.Klondike -> klondike(Card.all.shuffled(random), draw)
     Variant.FreeCell -> {
         val cards = Card.all.shuffled(random)
         Table(blind = emptyList(), deck = emptyList(), deal = emptyList(), upper = List(4) { emptyList() },

@@ -99,16 +99,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     // How New Game deals (see WinnableDeals)
     var dealing by mutableStateOf(prefs.getString(DEALING, null)?.let { name -> Dealing.entries.firstOrNull { it.name == name } } ?: Dealing.Random)
         private set
-    private val winnableDeals = mutableMapOf<Dealing, WinnableDeals>()
+    private val winnableDeals = mutableMapOf<String, WinnableDeals>()
 
-    private fun winnableDeals(dealing: Dealing): WinnableDeals? {
-        val file = when (dealing) {
-            Dealing.Random -> return null
-            Dealing.Theory -> R.raw.deals_theory
-            Dealing.Cunning -> R.raw.deals_cunning
+    // The list New Game deals from in variant, in Klondike dealing draw cards at a time
+    private fun winnableDeals(dealing: Dealing, variant: Variant, draw: Int): WinnableDeals? {
+        val list = dealing.list(variant, draw) ?: return null
+        val file = when (list) {
+            "theory" -> R.raw.deals_theory
+            "cunning" -> R.raw.deals_cunning
+            "klondike1_theory" -> R.raw.deals_klondike1_theory
+            "klondike1_cunning" -> R.raw.deals_klondike1_cunning
+            "klondike3_theory" -> R.raw.deals_klondike3_theory
+            else -> R.raw.deals_klondike3_cunning
         }
-        return winnableDeals.getOrPut(dealing) {
-            WinnableDeals.parse(getApplication<Application>().resources.openRawResource(file).bufferedReader().use { it.readText() })
+        return winnableDeals.getOrPut(list) {
+            val text = getApplication<Application>().resources.openRawResource(file).bufferedReader().use { it.readText() }
+            WinnableDeals.parse(text, turnsRanks = variant == Variant.Suze)
         }
     }
     // Changes whenever the card back does, so the art is decoded again
@@ -286,7 +292,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val wasWon = game.won
         stopAutoMoves()
-        session.newGame(Random.Default, winnable = if (variant == Variant.Suze) winnableDeals(dealing) else null, suits = spiderSuits, draw = klondikeDraw)
+        session.newGame(Random.Default, winnable = winnableDeals(dealing, variant, klondikeDraw), suits = spiderSuits, draw = klondikeDraw)
         lastTouchAt = System.currentTimeMillis()
         serial += 1
         if (variant == Variant.Suze) {

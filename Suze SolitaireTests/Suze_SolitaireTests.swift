@@ -2092,10 +2092,17 @@ final class Suze_SolitaireTests: XCTestCase {
 
     // MARK: Winnable Deals Only
 
+    // Each list New Game deals from, with the name of the Android app's copy
+    let winnableLists: [(Dealing, Variant, Int, String)] = [
+        (.theory, .suze, 1, "theory"), (.cunning, .suze, 1, "cunning"),
+        (.theory, .klondike, 1, "klondike1_theory"), (.cunning, .klondike, 1, "klondike1_cunning"),
+        (.theory, .klondike, 3, "klondike3_theory"), (.cunning, .klondike, 3, "klondike3_cunning"),
+    ]
+
     func testWinnableDealsAreTheAndroidAppsAndWholeDecks() throws {
-        for (dealing, kind) in [(Dealing.theory, "theory"), (.cunning, "cunning")] {
-            let lines = try XCTUnwrap(dealing.deals).lines
-            XCTAssertGreaterThan(lines.count, 1000)
+        for (dealing, variant, draw, kind) in self.winnableLists {
+            let lines = try XCTUnwrap(dealing.deals(for: variant, draw: draw)).lines
+            XCTAssertGreaterThan(lines.count, 500, kind)
             for line in lines {
                 XCTAssertEqual(Set(WinnableDeals.decode(line)).count, 52, line)
             }
@@ -2104,7 +2111,47 @@ final class Suze_SolitaireTests: XCTestCase {
                 .appendingPathComponent("android/app/src/main/res/raw/deals_\(kind).txt")
             XCTAssertEqual(WinnableDeals(text: try String(contentsOf: android, encoding: .utf8)).lines, lines)
         }
-        XCTAssertNil(Dealing.random.deals)
+        XCTAssertNil(Dealing.random.deals())
+        XCTAssertNil(Dealing.theory.deals(for: .spider))
+        XCTAssertNil(Dealing.cunning.deals(for: .freeCell))
+    }
+
+    // The moves scripts/winnable-deals.py won the first Klondike deals of each list with win them under the app's rules,
+    // with their suits swapped as New Game may deal them (the Android app does the same with Suze's, WinnableDealsTest)
+    func testKlondikesWinnableDealsWinWithTheFoundMoves() throws {
+        for (dealing, variant, draw, kind) in self.winnableLists where variant == .klondike {
+            let lines = try XCTUnwrap(dealing.deals(for: variant, draw: draw)).lines
+            let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("android/app/src/test/resources/solutions_\(kind).txt")
+            let solutions = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map(String.init)
+            XCTAssertEqual(solutions.count, 100, kind)
+            for (i, solution) in solutions.enumerated() {
+                let parts = solution.components(separatedBy: " | ")
+                let ids = parts[0].split(separator: " ").compactMap { Int($0) }
+                XCTAssertEqual(String(ids.map { WinnableDeals.letters[$0] }), lines[i])
+                for swap in [0, i % 8] {
+                    let relabel = { (id: Int) in PlayingCard(id: WinnableDeals.relabel(id, shift: 0, swap: swap)) }
+                    var table = Table.klondike(ids.map(relabel), draw: draw)
+                    for move in parts[1].split(separator: " ").map(String.init) {
+                        if move == "D" {
+                            table = table.dealt()
+                            continue
+                        }
+                        let halves = move.components(separatedBy: ">")
+                        let card = relabel(Int(halves[0])!)
+                        let from = try XCTUnwrap(table.spot(of: card), "\(kind) deal \(i), \(move)")
+                        let index = try XCTUnwrap(table.cards(from).firstIndex(of: card))
+                        let to = halves[1] == "U" ? table.upperSpots.first { table.canMove(from, index, to: $0) } : Spot.lower(Int(halves[1].dropFirst())!)
+                        guard let to, table.canMove(from, index, to: to) else {
+                            XCTFail("\(kind) deal \(i), swap \(swap): \(move) isn't allowed")
+                            break
+                        }
+                        table = table.move(from, index, to: to)
+                    }
+                    XCTAssertTrue(table.isWon, "\(kind) deal \(i), swap \(swap)")
+                }
+            }
+        }
     }
 
     func testRelabellingMatchesTheAndroidApp() {
@@ -2126,7 +2173,7 @@ final class Suze_SolitaireTests: XCTestCase {
             vc.startNewGameWithSender(sender: vc)
             let dealt = tags(vc.fub) + tags(vc.suitStacks[0]) + tags(vc.deck) + vc.cardStacks.flatMap(tags)
             // Undoing each way a line could have been turned and swapped should give one of the lines
-            let lines = Set(dealing.deals!.lines)
+            let lines = Set(dealing.deals()!.lines)
             let found = (0..<13).contains { shift in
                 (0..<8).contains { swap in
                     var undo = [Int: Int]()
@@ -2138,6 +2185,33 @@ final class Suze_SolitaireTests: XCTestCase {
             }
             XCTAssertTrue(found, dealing.title)
         }
+    }
+
+    func testKlondikeDealsAWinnableDealWhenAsked() throws {
+        vc.switchGame(to: .klondike)
+        for draw in [1, 3] {
+            vc.klondikeDraw = draw
+            for dealing in [Dealing.theory, .cunning] {
+                vc.dealing = dealing
+                vc.startNewGameWithSender(sender: vc)
+                let table = vc.table()
+                XCTAssertEqual(table.draw, draw)
+                let lines = Set(try XCTUnwrap(dealing.deals(for: .klondike, draw: draw)).lines)
+                // Its suits may be swapped about, but not its ranks turned
+                let found = (0..<8).contains { swap in
+                    var undo = [Int: Int]()
+                    for tag in 0..<52 {
+                        undo[WinnableDeals.relabel(tag, shift: 0, swap: swap)] = tag
+                    }
+                    return lines.contains(String((table.lower.joined() + table.deck).map { WinnableDeals.letters[undo[$0.id]!] }))
+                }
+                XCTAssertTrue(found, "\(dealing.title), draw \(draw)")
+            }
+        }
+        // The menu offers it in Klondike, as in Suze, but not the other games
+        XCTAssertTrue(Dealing.offered(in: .klondike))
+        XCTAssertFalse(Dealing.offered(in: .spider))
+        XCTAssertFalse(Dealing.offered(in: .freeCell))
     }
 
     func testRulesTextIsNumberedWithoutAsterisks() {

@@ -54,7 +54,7 @@ extension ViewController: PHPickerViewControllerDelegate {
         let howToPlay = UIAction(title: "How to Play", image: UIImage(systemName: "questionmark.circle")) { _ in
             self.showHowToPlay()
         }
-        let items: [UIMenuElement?] = [UIMenu(options: .displayInline, children: [hint, howToPlay, stats]), auto, noMoves, drops, self.gameMenu(), self.variant == .suze ? self.dealingMenu() : nil, cards,
+        let items: [UIMenuElement?] = [UIMenu(options: .displayInline, children: [hint, howToPlay, stats]), auto, noMoves, drops, self.gameMenu(), Dealing.offered(in: self.variant) ? self.dealingMenu() : nil, cards,
                                        self.unlimitedUndoMenu(), about, self.debugMenu()]
         return UIMenu(children: items.compactMap { $0 })
     }

@@ -9,6 +9,8 @@ import kotlin.random.Random
 class WinnableDealsTest {
 
     private val kinds = listOf("theory", "cunning")
+    // Klondike's, dealing one or three at a time
+    private val klondikeKinds = listOf(1, 3).flatMap { draw -> listOf("theory", "cunning").map { Triple("klondike${draw}_$it", draw, it) } }
 
     private fun text(kind: String) = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "app/src/main/res/raw/deals_$kind.txt") }.first { it.exists() }.readText()
@@ -29,6 +31,22 @@ class WinnableDealsTest {
         }
         // Those a player won without peeking can be won in theory too, so there are fewer of them
         assertTrue(lines("cunning").size < lines("theory").size)
+        for ((kind, _, _) in klondikeKinds) {
+            assertTrue(kind, lines(kind).size > 500)
+            for (line in lines(kind)) {
+                assertEquals(line, 52, WinnableDeals.decode(line).toSet().size)
+            }
+        }
+    }
+
+    @Test
+    fun eachDealingPicksItsGamesList() {
+        assertEquals("theory", Dealing.Theory.list(Variant.Suze, 3))
+        assertEquals("klondike1_cunning", Dealing.Cunning.list(Variant.Klondike, 1))
+        assertEquals("klondike3_theory", Dealing.Theory.list(Variant.Klondike, 3))
+        assertEquals(null, Dealing.Random.list(Variant.Klondike, 1))
+        assertEquals(null, Dealing.Theory.list(Variant.Spider, 1))
+        assertEquals(null, Dealing.Cunning.list(Variant.FreeCell, 1))
     }
 
     @Test
@@ -36,17 +54,23 @@ class WinnableDealsTest {
         for (kind in kinds) {
             playThrough(lines(kind), solutions(kind))
         }
+        for ((kind, draw, _) in klondikeKinds) {
+            playThrough(lines(kind), solutions(kind), klondikeDraw = draw)
+        }
     }
 
-    private fun playThrough(lines: List<String>, solutions: List<String>) {
+    // Plays each solution through, as found and as New Game may turn and swap it: in Klondike (dealing klondikeDraw at a
+    // time) only swapping suits
+    private fun playThrough(lines: List<String>, solutions: List<String>, klondikeDraw: Int? = null) {
         assertEquals(100, solutions.size)
         solutions.forEachIndexed { i, solution ->
             val (deal, moves) = solution.split(" | ")
             assertEquals(lines[i], deal.split(" ").joinToString("") { WinnableDeals.LETTERS[it.toInt()].toString() })
             // As found, and turned round and swapped as New Game may deal it
-            for ((shift, swap) in listOf(0 to 0, i % 13 to i % 8)) {
+            for ((shift, swap) in listOf(0 to 0, (if (klondikeDraw == null) i % 13 else 0) to i % 8)) {
                 val relabel = { id: String -> WinnableDeals.relabel(Card(id.toInt()), shift, swap) }
-                var table = Table.deal(deal.split(" ").map(relabel))
+                val cards = deal.split(" ").map(relabel)
+                var table = if (klondikeDraw == null) Table.deal(cards) else Table.klondike(cards, klondikeDraw)
                 for (move in moves.split(" ")) {
                     if (move == "D") {
                         table = table.dealt()
@@ -81,6 +105,20 @@ class WinnableDealsTest {
                     assertTrue(Card.all.filter { it.suit == a.suit }.all { WinnableDeals.relabel(it, shift, swap).suit == b.suit })
                 }
             }
+        }
+    }
+
+    @Test
+    fun klondikesNewGameDealsOneOfItsListSwapped() {
+        for ((kind, draw, _) in klondikeKinds) {
+            val lines = lines(kind)
+            val deals = WinnableDeals.parse(text(kind), turnsRanks = false)
+            val session = Session(Game(Table.deal(Variant.Klondike, Random(1), draw = draw), score = 0, wins = 0, losses = 0))
+            session.newGame(Random(2), winnable = deals, draw = draw)
+            val table = session.table
+            assertEquals(Table.klondike(deals.shuffled(Random(2)), draw), table)
+            val variants = lines.flatMap { line -> (0 until 8).map { Table.klondike(WinnableDeals.variant(line, 0, it), draw) } }
+            assertTrue(kind, table in variants)
         }
     }
 

@@ -28,14 +28,7 @@ extension Table {
     static func deal<G: RandomNumberGenerator>(_ variant: Variant, suits: Int = 4, draw: Int = 1, using generator: inout G) -> Table {
         switch variant {
             case .klondike:
-                let cards = PlayingCard.all.shuffled(using: &generator)
-                var next = 0
-                let lower = (0..<7).map { i -> [PlayingCard] in
-                    defer { next += i + 1 }
-                    return Array(cards[next..<(next + i + 1)])
-                }
-                return Table(blind: [], deck: Array(cards[next...]), deal: [], upper: Array(repeating: [], count: 4), lower: lower,
-                             starter: 1, variant: variant, hidden: Array(0..<7), draw: draw)
+                return Table.klondike(PlayingCard.all.shuffled(using: &generator), draw: draw)
             case .freeCell:
                 let cards = PlayingCard.all.shuffled(using: &generator)
                 let lower = (0..<8).map { column in cards.indices.filter { $0 % 8 == column }.map { cards[$0] } }
@@ -54,6 +47,18 @@ extension Table {
             case .suze:
                 return Table.deal(PlayingCard.all.shuffled(using: &generator))
         }
+    }
+
+    // Klondike dealt from shuffled: the columns from the first 28 cards, a column at a time, and the rest the deck,
+    // the last card on top
+    static func klondike(_ shuffled: [PlayingCard], draw: Int = 1) -> Table {
+        var next = 0
+        let lower = (0..<7).map { i -> [PlayingCard] in
+            defer { next += i + 1 }
+            return Array(shuffled[next..<(next + i + 1)])
+        }
+        return Table(blind: [], deck: Array(shuffled[next...]), deal: [], upper: Array(repeating: [], count: 4), lower: lower,
+                     starter: 1, variant: .klondike, hidden: Array(0..<7), draw: draw)
     }
 
     static func deal(_ variant: Variant, suits: Int = 4, draw: Int = 1) -> Table {

@@ -985,7 +985,12 @@ class ViewController: UIViewController {
             return
         }
         if self.variant != .suze {
-            self.build(Table.deal(self.variant, suits: self.spiderSuits, draw: self.klondikeDraw))
+            if let tags = self.dealing.deals(for: self.variant, draw: self.klondikeDraw)?.shuffledTags() {
+                self.build(Table.klondike(tags.map { PlayingCard(id: $0) }, draw: self.klondikeDraw))
+            }
+            else {
+                self.build(Table.deal(self.variant, suits: self.spiderSuits, draw: self.klondikeDraw))
+            }
             return
         }
         
@@ -997,7 +1002,7 @@ class ViewController: UIViewController {
             var generator = SeededGenerator(seed: UInt64(UserDefaults.standard.integer(forKey: "ScreenshotSeed")))
             self.cards.shuffle(using: &generator)
         }
-        else if let tags = self.dealing.deals?.shuffledTags() {
+        else if let tags = self.dealing.deals()?.shuffledTags() {
             // createCards made them in tag order
             self.cards = tags.map { self.cards[$0] }
         }

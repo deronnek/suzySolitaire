@@ -168,14 +168,18 @@ class Session(game: Game, var autoMoves: Boolean = false, var unlimitedUndo: Boo
         return true
     }
 
-    // Deals a new game of the same variant, in Suze one of winnable if it's given, in Spider with suits suits, and in
-    // Klondike dealing draw cards at a time.  Giving up on one that isn't won counts as a loss.
+    // Deals a new game of the same variant, in Suze or Klondike one of winnable if it's given, in Spider with suits
+    // suits, and in Klondike dealing draw cards at a time.  Giving up on one that isn't won counts as a loss.
     fun newGame(random: Random = Random.Default, winnable: WinnableDeals? = null, suits: Int = table.suits, draw: Int = table.draw) {
         stopClock()
         val previous = game
         val variant = previous.table.variant
         game = Game(
-            if (variant == Variant.Suze) Table.deal(winnable?.shuffled(random) ?: Card.all.shuffled(random)) else Table.deal(variant, random, suits, draw),
+            when {
+                variant == Variant.Suze -> Table.deal(winnable?.shuffled(random) ?: Card.all.shuffled(random))
+                variant == Variant.Klondike && winnable != null -> Table.klondike(winnable.shuffled(random), draw)
+                else -> Table.deal(variant, random, suits, draw)
+            },
             score = previous.score - if (variant == Variant.Suze) Game.GAME_COST else 0,
             wins = previous.wins,
             losses = previous.losses + if (previous.won) 0 else 1,
