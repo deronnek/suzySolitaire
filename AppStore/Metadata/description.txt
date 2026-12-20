@@ -12,7 +12,7 @@ Switch between Suze and three well-known games in the Game menu, each with its o
 • Spider, with two decks in ten columns, in one, two or four suits
 
 DEAL IT YOUR WAY
-Choose how each new game of Suze is dealt:
+Choose how each new game of Suze or Klondike is dealt:
 • Totally Random: any shuffle, the classic way
 • Winnable in Theory: only deals that can be won, if you could see every card
 • Winnable with Cunning: only deals a computer player won seeing just the cards you can see and never taking a move back, so a careful player can win every one

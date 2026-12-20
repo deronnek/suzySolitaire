@@ -1,4 +1,3 @@
-• Suze: tap the deal to spread it out and see every card in it.
-• The deck now looks as thick as it is, and gets thinner with every deal.
-• Smoother dealing: cards slide off the deck face up and settle cleanly over the deal.
-• FreeCell: runs travel through the free cells and empty columns faster.
+• Klondike can now deal only winnable games: choose Dealing in the menu, for Draw One or Draw Three.
+• Hint says No moves left when a game can't get any further, instead of leading you round the same moves.
+• Auto Moves now turn over the face-down card they uncover, as your own moves do.
