@@ -54,7 +54,8 @@ def main():
                 "type": "betaBuildLocalizations", "attributes": {"locale": "en-US", "whatsNew": whats_new},
                 "relationships": {"build": {"data": {"type": "builds", "id": build["id"]}}}}})
 
-    call("POST", f"/v1/betaGroups/{group['id']}/relationships/builds", {"data": [{"type": "builds", "id": build["id"]}]})
+    # From the build's side: the group's side has answered that a freshly processed build doesn't exist
+    call("POST", f"/v1/builds/{build['id']}/relationships/betaGroups", {"data": [{"type": "betaGroups", "id": group["id"]}]})
     print(f"Added build {version} to {group_name}.")
 
     submissions = call("GET", "/v1/betaAppReviewSubmissions", query={"filter[build]": build["id"]})["data"]

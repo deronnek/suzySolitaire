@@ -1,0 +1,3 @@
+• Klondike can now deal only winnable games: choose Dealing in the menu, for Draw One or Draw Three.
+• Hint says No moves left when a game can't get any further, instead of leading you round the same moves.
+• Auto Moves now turn over the face-down card they uncover, as your own moves do.

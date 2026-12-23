@@ -6,6 +6,7 @@
 import CryptoKit
 import StoreKitTest
 import XCTest
+import UIKit.UIGestureRecognizerSubclass
 @testable import Suze_Solitaire
 
 @MainActor
@@ -32,6 +33,12 @@ final class Suze_SolitaireTests: XCTestCase {
         // Most tests exercise the banner, which a fresh install has turned off (see testHintsAreOffOnAFreshInstall)
         UserDefaults.standard.set(true, forKey: ViewController.showsNoMovesKey)
         UserDefaults.standard.removeObject(forKey: ViewController.highlightsDropsKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.dealingKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.variantKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.spiderSuitsKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.klondikeDrawKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.klondikeDrawKey)
+        self.usedStacks.removeAll()
         CardStack.isDark = false
         vc = try self.makeViewController()
         vc.score  = -45
@@ -41,14 +48,20 @@ final class Suze_SolitaireTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        try? FileManager.default.removeItem(at: ViewController.savedGameURL)
+        for variant in Variant.allCases {
+            try? FileManager.default.removeItem(at: ViewController.savedGameURL(for: variant))
+        }
+        UserDefaults.standard.removeObject(forKey: ViewController.variantKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.spiderSuitsKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.klondikeDrawKey)
         try? FileManager.default.removeItem(at: Card.customBackImageURL)
         Card.customBackImage = nil
         CardStack.isDark     = false
-        Card.faces           = .smallArial
-        UserDefaults.standard.removeObject(forKey: DebugAccess.cardFacesKey)
+        Card.faces           = .standard
+        UserDefaults.standard.removeObject(forKey: CardFaces.pickedKey)
         UserDefaults.standard.removeObject(forKey: ViewController.showsNoMovesKey)
         UserDefaults.standard.removeObject(forKey: ViewController.highlightsDropsKey)
+        UserDefaults.standard.removeObject(forKey: ViewController.dealingKey)
         vc = nil
         navigationControllers = []
     }
@@ -104,6 +117,135 @@ final class Suze_SolitaireTests: XCTestCase {
             let top = stack.getTopCard()!
             XCTAssertTrue(stack.cards.last!.view.image === stack.cards.last!.faceImage)
             XCTAssertTrue(top.view.image === top.faceImage)
+        }
+    }
+
+    func testTappingTheDealSpreadsItOutUntilTheNextTouch() {
+        for _ in 0..<12 {
+            vc.deal!.addCard(toadd: vc.deck!.getTopCard()!)
+        }
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.redrawTable()
+        let deal = vc.deal!
+        let frames = { deal.cards.map { self.vc.view.convert($0.view.frame, from: deal.view) } }
+        let closed = frames()
+
+        vc.spreadDeal()
+        XCTAssertTrue(deal.expanded)
+        XCTAssertTrue(deal.cards.allSatisfy { $0.view.image === $0.faceImage })
+        // Each card's corner shows below the one before it, and they all stay on the table
+        let spread = frames()
+        let height = spread[0].height
+        for (under, over) in zip(spread, spread.dropFirst()) where under.minX == over.minX {
+            XCTAssertGreaterThanOrEqual(over.minY - under.minY, height * 0.25)
+        }
+        XCTAssertTrue(spread.allSatisfy { vc.view.bounds.contains($0) && $0.maxY < vc.menuButton.frame.minY })
+
+        // The next touch, even on the empty table, only puts it back
+        let touch = UITouch()
+        vc.closeDeal(for: touch)
+        vc.touchesBegan([touch], with: nil)
+        vc.touchesEnded([touch], with: nil)
+        XCTAssertFalse(deal.expanded)
+        XCTAssertEqual(deal.cards.count, 12)
+        XCTAssertEqual(frames(), closed)
+        XCTAssertTrue(deal.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+    }
+
+    func testOnlyATapSpreadsOutTheDeal() {
+        for _ in 0..<12 {
+            vc.deal!.addCard(toadd: vc.deck!.getTopCard()!)
+        }
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.redrawTable()
+        let top = vc.deal!.cards.last!.view
+        let start = vc.view.convert(CGPoint(x: top.bounds.midX, y: top.bounds.midY), from: top)
+        // A quick touch that stays put is a tap
+        vc.beginTouch(at: start, on: top)
+        XCTAssertTrue(vc.touchWasTap(endingAt: CGPoint(x: start.x + 3, y: start.y)))
+        // Pulling the card away, even if it's let go back where it started, isn't
+        let touch = UITouch()
+        vc.activeTouch = touch
+        vc.beginTouch(at: start, on: top)
+        vc.touchesMoved([touch], with: nil)
+        XCTAssertTrue(vc.touchStrayed)
+        XCTAssertFalse(vc.touchWasTap(endingAt: start))
+        vc.activeCard?.cancelMove()
+        vc.activeTouch = nil
+        // Nor is holding it
+        vc.beginTouch(at: start, on: top)
+        vc.touchStartDate = Date(timeIntervalSinceNow: -0.8)
+        XCTAssertFalse(vc.touchWasTap(endingAt: start))
+    }
+
+    func testDealtCardsPassOverTheDeckFaceUp() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        vc.redrawTable()
+        vc.tapDeck()
+        vc.finishTurn()
+        // The deck settling into its thinner layers stays under the cards just dealt off it
+        let subviews = vc.view.subviews
+        XCTAssertGreaterThan(subviews.firstIndex(of: vc.deal!.view)!, subviews.firstIndex(of: vc.deck!.view)!)
+        // Each just slides there, showing its face from the start, unless Reduce Motion is on
+        if !UIAccessibility.isReduceMotionEnabled {
+            XCTAssertTrue(vc.deal!.cards.allSatisfy { $0.view.layer.animation(forKey: "position") != nil })
+        }
+        XCTAssertTrue(vc.deal!.cards.allSatisfy { $0.view.layer.animation(forKey: "turn") == nil })
+        XCTAssertTrue(vc.deal!.cards.last!.view.image === vc.deal!.cards.last!.faceImage)
+        XCTAssertTrue(vc.deal!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+    }
+
+    func testTheDeckLooksAsThickAsItIs() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let deck = vc.deck!
+        var depths = [CGFloat]()
+        while !deck.cards.isEmpty {
+            vc.redrawTable()
+            // The top card sits at the top, the bottom one furthest down, and the stack takes them all in
+            XCTAssertEqual(deck.cards.last!.view.frame.origin, .zero)
+            XCTAssertEqual(deck.view.bounds.height, deck.cards[0].view.frame.maxY, accuracy: 0.001)
+            XCTAssertEqual(deck.view.bounds.width, deck.cards[0].view.frame.maxX, accuracy: 0.001)
+            depths.append(deck.cards[0].view.frame.minY)
+            // Its bottom card sits on its spot's outline
+            XCTAssertEqual(deck.view.convert(deck.cards[0].view.frame, to: vc.view), deck.view.convert(deck.outline.frame, to: vc.view))
+            // Only the top card's back shows; under it are the cards' bare paper edges, the ones between the top and
+            // bottom cards outlined faintly
+            XCTAssertTrue(deck.cards.last!.view.image === Card.backImage)
+            XCTAssertTrue(deck.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+            if deck.cards.count > 2 {
+                XCTAssertEqual(deck.cards[1].view.layer.borderWidth, 1 / UIScreen.main.scale)
+                XCTAssertEqual(deck.cards[0].view.layer.borderWidth, Card.outlineWidth)
+                XCTAssertEqual(deck.cards.last!.view.layer.borderColor, Card.deckTopOutlineColor.cgColor)
+                // The cards' edges show every other pixel down from the top card's, the bottom card's anywhere below
+                let scale = UIScreen.main.scale
+                let edges = Set(deck.cards.dropFirst().map { Int(($0.view.frame.minY * scale).rounded()) }).sorted()
+                XCTAssertEqual(edges, Array(stride(from: 0, to: edges.count * 2, by: 2)))
+            }
+            vc.deal!.addCard(toadd: deck.getTopCard()!)
+        }
+        XCTAssertEqual(depths.last, 0, "A single card has no layers under it")
+        // It gets thinner with every deal of three, to the screen's pixel, and its cards' edges show every other pixel
+        let scale = UIScreen.main.scale
+        XCTAssertTrue(depths.allSatisfy { abs(($0 * scale).rounded() - $0 * scale) < 0.001 })
+        let dealt = stride(from: 0, to: depths.count, by: 3).map { depths[$0] }
+        XCTAssertTrue(zip(dealt, dealt.dropFirst()).allSatisfy { $0 > $1 }, "\(dealt)")
+        XCTAssertEqual(depths.first! * scale, 18, accuracy: 0.001, "a full deck is 18 pixels deep on a 3x screen")
+        XCTAssertGreaterThan(depths.first!, depths[depths.count - 5], "34 cards look thicker than 4")
+        XCTAssertGreaterThan(depths.first!, depths[depths.count - 9], "34 cards look thicker than 8")
+        XCTAssertEqual(depths, depths.sorted(by: >))
+    }
+
+    func testTheFullDeckKeepsClearOfTheStacksBesideIt() {
+        // Phones and iPads, upright and on their side
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 874, height: 402), CGSize(width: 1032, height: 1376),
+                     CGSize(width: 1376, height: 1032)] {
+            vc.view.frame = CGRect(origin: .zero, size: size)
+            vc.redrawTable()
+            let deck = vc.deck!.view.frame
+            for stack in [vc.fub, vc.deal] + vc.cardStacks {
+                let frame = stack!.cards.isEmpty ? stack!.view.frame : stack!.view.convert(stack!.cards[0].view.frame, to: stack!.view.superview)
+                XCTAssertFalse(deck.intersects(frame), "The deck runs into the \(stack!.stackType) at \(size)")
+            }
         }
     }
 
@@ -166,7 +308,7 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.view.layoutIfNeeded()
         let top = try XCTUnwrap(vc.fub!.cards.last)
         let under = vc.fub!.cards[0]
-        XCTAssertEqual(Card.faces, .smallArial)
+        XCTAssertEqual(Card.faces, .standard)
         let smallFace = try XCTUnwrap(top.view.image)
         XCTAssertTrue(smallFace === top.faceImage)
         let compactWidth = top.view.frame.width
@@ -174,9 +316,8 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.view.frame = CGRect(x: 0, y: 0, width: 820, height: 760)
         vc.view.layoutIfNeeded()
         XCTAssertTrue(vc.roomyTable)
-        XCTAssertEqual(Card.faces, .largeArial)
+        XCTAssertEqual(Card.faces, .standard, "the same faces on a table of any size")
         XCTAssertTrue(top.view.image === top.faceImage)
-        XCTAssertFalse(top.view.image === smallFace)
         XCTAssertTrue(under.view.image === Card.blankFaceImage, "covered cards stay blank")
         XCTAssertTrue(vc.deck!.cards.last!.view.image === vc.deck!.cards.last!.backImage, "face-down cards stay face down")
         XCTAssertGreaterThan(top.view.frame.width, compactWidth)
@@ -188,7 +329,7 @@ final class Suze_SolitaireTests: XCTestCase {
         // and back when it folds
         vc.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         vc.view.layoutIfNeeded()
-        XCTAssertEqual(Card.faces, .smallArial)
+        XCTAssertEqual(Card.faces, .standard)
         XCTAssertTrue(top.view.image === smallFace)
         XCTAssertEqual(top.view.frame.width, compactWidth, accuracy: 0.5)
     }
@@ -301,7 +442,7 @@ final class Suze_SolitaireTests: XCTestCase {
     func testHowToPlayIsInTheMenu() throws {
         let menu = try XCTUnwrap(vc.menuButton.menu)
         let inline = try XCTUnwrap(menu.children.first as? UIMenu)
-        XCTAssertEqual(inline.children.map { $0.title }, ["Hint", "How to Play"])
+        XCTAssertEqual(inline.children.map { $0.title }, ["Hint", "How to Play", "Stats"])
     }
 
     func testDarkModeDimsTheOutlinesButNotTheCards() throws {
@@ -467,7 +608,8 @@ final class Suze_SolitaireTests: XCTestCase {
         }
         // The blind's 13 cards fan less than a card's height, so its bottom and top cards outline it
         XCTAssertEqual(shadowed(vc.fub), [0, 12])
-        XCTAssertEqual(shadowed(vc.deck), [vc.deck!.cards.count - 1])
+        // The deck's top card, and its bottom one around the layers under it
+        XCTAssertEqual(shadowed(vc.deck), [0, vc.deck!.cards.count - 1])
         // Lower stacks fan wide enough that every card keeps its shadow
         for stack in vc.cardStacks {
             XCTAssertEqual(shadowed(stack), Array(stack!.cards.indices))
@@ -476,17 +618,20 @@ final class Suze_SolitaireTests: XCTestCase {
 
     func testResetStatsClearsWinsAndLosses() throws {
         let menu  = try XCTUnwrap(vc.menuButton.menu)
-        let reset = try XCTUnwrap(menu.children.compactMap { $0 as? UIAction }.first { $0.title.hasPrefix("Reset Wins") })
-        XCTAssertTrue(reset.attributes.contains(.destructive))
+        let items = menu.children.flatMap { ($0 as? UIMenu)?.children ?? [$0] }.compactMap { $0 as? UIAction }
+        XCTAssertNotNil(items.first { $0.title == "Stats" }, "Stats is in the menu")
+        XCTAssertNil(items.first { $0.title.hasPrefix("Reset") }, "resetting moved to the Stats page")
 
         vc.wins   = 3
         vc.losses = 7
         vc.score  = 120
         vc.startNewGameWithSender(sender: self)
         XCTAssertNotNil(vc.gameBeforeNewGame)
+        XCTAssertEqual(vc.stats.games, 1)
         vc.resetStats()
         XCTAssertEqual(vc.wins, 0)
         XCTAssertEqual(vc.losses, 0)
+        XCTAssertEqual(vc.stats, GameStats())
         XCTAssertEqual(vc.score, 75, "money is kept")
         // The New Game undo can't bring the old counts back
         XCTAssertNil(vc.gameBeforeNewGame)
@@ -530,7 +675,9 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.setCardBack(back)
         let shown = Card.backImage
         XCTAssertFalse(shown === standard)
-        XCTAssertTrue(vc.deck!.cards.allSatisfy { $0.view.image === shown })
+        // On the deck's top card; the rest show only their paper edges
+        XCTAssertTrue(vc.deck!.cards.last!.view.image === shown)
+        XCTAssertTrue(vc.deck!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
         XCTAssertTrue(FileManager.default.fileExists(atPath: Card.customBackImageURL.path))
         // Face-up cards keep their faces
         XCTAssertFalse(vc.fub!.cards.contains { $0.view.image === shown })
@@ -567,6 +714,13 @@ final class Suze_SolitaireTests: XCTestCase {
         // The restored table is fully wired up for play
         XCTAssertTrue(allStacks(vc).allSatisfy { stack in stack!.cards.allSatisfy { vc.viewTagToStack[$0.view.tag]! === stack } })
         XCTAssertTrue(allStacks(vc).allSatisfy { $0!.view.superview === vc.view })
+    }
+
+    func testNewGameFloatsItsCostOffTheScore() throws {
+        vc.startNewGameWithSender(sender: vc)
+        let float = vc.view.subviews.compactMap { $0 as? UILabel }.first { $0.text == "-$45" }
+        XCTAssertNotNil(float)
+        XCTAssertEqual(try XCTUnwrap(float).frame.minX, vc.chalkLine.frame.minX, accuracy: 0.01)
     }
 
     func testNoUndoAfterAWin() {
@@ -664,7 +818,7 @@ final class Suze_SolitaireTests: XCTestCase {
         let menu = try XCTUnwrap(vc.menuButton.menu)
         let debug = try XCTUnwrap(menu.children.last as? UIMenu)
         XCTAssertEqual(debug.title, "Debug")
-        XCTAssertEqual(debug.children.map { $0.title }, ["Almost Won", "Win Now", "Card Faces"])
+        XCTAssertEqual(debug.children.map { $0.title }, ["Almost Won", "Win Now"])
     }
 
     func testEveryCardHasEveryFace() {
@@ -679,18 +833,34 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertEqual(cards.last?.assetName, "king_of_spades")
     }
 
-    func testTheDebugMenuSwitchesCardFaces() throws {
+    func testTheCardsMenuHasArtworkAndBack() throws {
+        let menu = try XCTUnwrap(vc.menuButton.menu)
+        let cards = try XCTUnwrap(menu.children.compactMap { $0 as? UIMenu }.first { $0.title == "Cards" })
+        XCTAssertEqual(cards.children.map { $0.title }, ["Artwork", "Back"])
+        let artwork = try XCTUnwrap(cards.children.first as? UIMenu)
+        let choices = artwork.children.compactMap { $0 as? UIMenu }.flatMap { $0.children }.compactMap { $0 as? UIAction }
+        XCTAssertEqual(choices.map { $0.title }, ["Default"] + CardFaces.allCases.map { $0.title })
+        XCTAssertEqual(choices.first?.state, .on, "Default is picked to begin with")
+        XCTAssertTrue(choices.dropFirst().allSatisfy { $0.image != nil }, "each set shows its king")
+    }
+
+    func testTheCardsMenuSwitchesArtwork() throws {
         let top = try XCTUnwrap(vc.fub!.cards.last)
-        XCTAssertEqual(Card.faces, .smallArial)
-        UserDefaults.standard.set(CardFaces.largeAbril.rawValue, forKey: DebugAccess.cardFacesKey)
+        XCTAssertEqual(Card.faces, .smallAbril)
+        UserDefaults.standard.set(CardFaces.largeAbril.rawValue, forKey: CardFaces.pickedKey)
         vc.updateCardFaces()
-        XCTAssertEqual(Card.faces, .largeAbril, "a pick from the Debug menu wins over the table's size")
+        XCTAssertEqual(Card.faces, .largeAbril, "the player's pick wins over the table's size")
         XCTAssertTrue(top.view.image === top.faceImage)
         XCTAssertTrue(vc.fub!.cards[0].view.image === Card.blankFaceImage, "covered cards stay blank")
-        // Automatic goes back to the game's own choice
-        UserDefaults.standard.removeObject(forKey: DebugAccess.cardFacesKey)
+        // The Arial sets that were come back as their Abril Fatface twins
+        UserDefaults.standard.set("LargeArial", forKey: CardFaces.pickedKey)
+        XCTAssertEqual(CardFaces.picked, .largeAbril)
+        UserDefaults.standard.set("SmallArial", forKey: CardFaces.pickedKey)
+        XCTAssertEqual(CardFaces.picked, .smallAbril)
+        // Default goes back to the game's own
+        UserDefaults.standard.removeObject(forKey: CardFaces.pickedKey)
         vc.updateCardFaces()
-        XCTAssertEqual(Card.faces, .smallArial)
+        XCTAssertEqual(Card.faces, .standard)
     }
 
     func testEachSetOfFacesHasItsOwnCorners() throws {
@@ -700,12 +870,84 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertEqual(top.view.layer.cornerRadius, top.view.bounds.width * 10 / 167.0869141, accuracy: 0.01)
 
         // The large cards' corners are tighter, and the outline, backs and blank faces follow them
-        UserDefaults.standard.set(CardFaces.largeArial.rawValue, forKey: DebugAccess.cardFacesKey)
+        UserDefaults.standard.set(CardFaces.largeAbril.rawValue, forKey: CardFaces.pickedKey)
         vc.redrawTable()
         XCTAssertEqual(top.view.layer.cornerRadius, top.view.bounds.width * 7.11 / 167.0869141, accuracy: 0.01)
         XCTAssertTrue(back.view.image === Card.backImage)
         XCTAssertFalse(back.view.image === smallBack)
         XCTAssertTrue(vc.fub!.cards[0].view.image === Card.blankFaceImage)
+    }
+
+    func testCafeRacersCoveredCardsShowBlankFacesLikeAnyOthers() throws {
+        for _ in 0..<12 {
+            vc.deal!.addCard(toadd: vc.deck!.getTopCard()!)
+        }
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.redrawTable()
+        let slice = vc.deal!.cards[1].view.frame.minY - vc.deal!.cards[0].view.frame.minY
+        UserDefaults.standard.set(CardFaces.racer.rawValue, forKey: CardFaces.pickedKey)
+        defer {
+            UserDefaults.standard.removeObject(forKey: CardFaces.pickedKey)
+        }
+        vc.redrawTable()
+        for stack in [vc.fub!, vc.deal!] {
+            XCTAssertTrue(stack.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage })
+            XCTAssertTrue(stack.cards.last!.view.image === stack.cards.last!.faceImage)
+        }
+        XCTAssertEqual(vc.deal!.cards[1].view.frame.minY - vc.deal!.cards[0].view.frame.minY, slice)
+    }
+
+    func testTurningTheDealBackOverSlidesItIntoTheDeckFaceDown() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled)
+        while !vc.deck!.cards.isEmpty {
+            vc.tapDeck()
+        }
+        let deal = vc.deal!.cards
+        vc.tapDeck()
+        XCTAssertEqual(vc.deck!.cards, deal.reversed())
+        for card in vc.deck!.cards {
+            XCTAssertNotNil(card.view.layer.animation(forKey: "position"))
+            XCTAssertNil(card.view.layer.animation(forKey: "turn"))
+        }
+        XCTAssertTrue(vc.deck!.cards.last!.view.image === Card.backImage)
+    }
+
+    func testOurOwnDecksBringTheirOwnBacksAndPaper() throws {
+        let back = try XCTUnwrap(vc.deck!.cards.last)
+        let usualBack = Card.backImage
+        UserDefaults.standard.set(CardFaces.racer.rawValue, forKey: CardFaces.pickedKey)
+        vc.redrawTable()
+        let racerBack = Card.backImage
+        XCTAssertNotNil(UIImage(named: "RacerBack"))
+        XCTAssertFalse(racerBack === usualBack)
+        XCTAssertTrue(back.view.image === racerBack)
+        XCTAssertEqual(middle(Card.blankFaceImage), [0xe2, 0xed, 0xf2, 0xff], "blank faces in the deck's cream")
+
+        // A photo still wins over the deck's own back, and the deck's comes back without it
+        vc.setCardBack(Card.cardBackImage(from: UIImage(systemName: "star")!))
+        XCTAssertFalse(back.view.image === racerBack)
+        vc.setCardBack(nil)
+        XCTAssertTrue(back.view.image === Card.backImage)
+        XCTAssertFalse(Card.backImage === usualBack)
+
+        // The watercolor deck has its own back too, and its own paper
+        UserDefaults.standard.set(CardFaces.watercolor.rawValue, forKey: CardFaces.pickedKey)
+        vc.redrawTable()
+        XCTAssertNotNil(UIImage(named: "WatercolorBack"))
+        XCTAssertFalse(Card.backImage === usualBack)
+        XCTAssertFalse(Card.backImage === racerBack)
+        XCTAssertEqual(middle(Card.blankFaceImage), [0xdd, 0xee, 0xf5, 0xff])
+        UserDefaults.standard.removeObject(forKey: CardFaces.pickedKey)
+        vc.redrawTable()
+
+        // The middle pixel's channels, smallest first, so the renderer's byte order doesn't matter
+        func middle(_ image: UIImage) -> [UInt8] {
+            guard let cg = image.cgImage, let pixels = cg.dataProvider?.data as Data? else {
+                return []
+            }
+            let at = cg.height / 2 * cg.bytesPerRow + cg.width / 2 * 4
+            return Array(pixels[at..<at + 4]).sorted()
+        }
     }
 
     func testAlmostWonIsOneMoveFromWinning() {
@@ -716,7 +958,182 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertEqual(vc.suitStacks.map { $0!.cards.count }.reduce(0, +), 36)
         vc.autoMoves = true
         vc.finishTurn()
-        XCTAssertTrue(vc.justWon)
+        waitUntil { self.vc.justWon }
+    }
+
+    // MARK: Stats
+
+    func testALostGameCountsItsMovesAndMoney() {
+        vc.stats = GameStats()
+        setUpBoard(lower: deadLowerStacks(), deal: [take(4, .Hearts)])
+        vc.startGameStats()
+        vc.gameSeconds = 90
+        vc.performMove(card: vc.deal!.cards.last!, from: vc.deal!, to: vc.cardStacks[0]!)
+        vc.tapDeck()
+        XCTAssertEqual(vc.gameMoves, 1, "deals aren't moves")
+        vc.startNewGameWithSender(sender: self)
+        XCTAssertEqual(vc.stats.games, 1)
+        XCTAssertEqual(vc.stats.timedGames, 1)
+        XCTAssertEqual(vc.stats.moves, 1)
+        XCTAssertEqual(vc.stats.seconds, 90, accuracy: 1)
+        XCTAssertEqual(vc.stats.streak, 0)
+        XCTAssertEqual(vc.stats.worstGame, -45, "nothing went up")
+        XCTAssertEqual(vc.stats.timedWins, 0)
+        XCTAssertNil(vc.stats.fastestWin)
+        // The new game counts from zero
+        XCTAssertEqual(vc.gameMoves, 0)
+        XCTAssertLessThan(vc.gameElapsed, 1)
+    }
+
+    func testAWinCountsItsStreakMovesAndTime() {
+        vc.stats = GameStats(games: 1, streak: 2, bestStreak: 2)
+        vc.dealAlmostWon()
+        vc.gameMoves   = 0
+        vc.gameSeconds = 30
+        vc.autoMoves = true
+        vc.finishTurn()
+        waitUntil { self.vc.justWon }
+        XCTAssertEqual(vc.stats.games, 2)
+        XCTAssertEqual(vc.stats.streak, 3)
+        XCTAssertEqual(vc.stats.bestStreak, 3)
+        XCTAssertEqual(vc.stats.winMoves, 16, "the cards Auto Moves put up count")
+        XCTAssertEqual(vc.stats.fewestWinMoves, 16)
+        XCTAssertEqual(vc.stats.bestGame, 5 * 51 - 45 + 250)
+        XCTAssertEqual(try XCTUnwrap(vc.stats.fastestWin), 30, accuracy: 5)
+        // The clock stops once the game is won
+        XCTAssertNil(vc.gameClockStart)
+    }
+
+    func testUndoingANewGameTakesItsLossBackOutOfTheStats() {
+        vc.stats = GameStats()
+        setUpBoard(lower: deadLowerStacks(), deal: [take(4, .Hearts)])
+        vc.startGameStats()
+        vc.performMove(card: vc.deal!.cards.last!, from: vc.deal!, to: vc.cardStacks[0]!)
+        vc.startNewGameWithSender(sender: self)
+        XCTAssertEqual(vc.stats.games, 1)
+        vc.undoMove(self)
+        XCTAssertEqual(vc.stats, GameStats())
+        XCTAssertEqual(vc.gameMoves, 1, "the game comes back with its moves")
+    }
+
+    func testStatsAndTheGamesMovesAndTimeAreSaved() throws {
+        vc.stats = GameStats(games: 4, streak: 1, bestStreak: 3)
+        vc.gameMoves   = 12
+        vc.gameSeconds = 200
+        vc.gameClockStart = nil
+        let saved = try XCTUnwrap(vc.currentGame())
+        let decoded = try JSONDecoder().decode(ViewController.SavedGame.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(decoded.stats, vc.stats)
+        XCTAssertEqual(decoded.gameMoves, 12)
+        XCTAssertEqual(decoded.gameSeconds, 200)
+        // A game saved before stats were kept counts its result, but not its moves and time
+        let old = try JSONDecoder().decode(ViewController.SavedGame.self, from: Data(#"{"score":5,"wins":1,"losses":2,"autocomplete":false,"suitStackStarter":1}"#.utf8))
+        vc.restoreStats(from: old, game: true)
+        XCTAssertNil(vc.gameMoves)
+        vc.recordGame(won: false)
+        XCTAssertEqual(vc.stats.games, 1)
+        XCTAssertEqual(vc.stats.timedGames, 0)
+    }
+
+    func testTheGameClockOnlyRunsWhileTheAppIsOpen() {
+        vc.startGameStats()
+        vc.gameClockStart = Date(timeIntervalSinceNow: -10)
+        vc.pauseGameClock()
+        XCTAssertEqual(vc.gameElapsed, 10, accuracy: 0.5)
+        let paused = XCTestExpectation(description: "time passes while paused")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { paused.fulfill() }
+        wait(for: [paused], timeout: 2)
+        XCTAssertEqual(vc.gameElapsed, 10, accuracy: 0.1)
+        vc.startGameClock()
+        XCTAssertNotNil(vc.gameClockStart)
+    }
+
+    func testTappingTheScoreOpensTheStatsPage() throws {
+        let tap = try XCTUnwrap(vc.chalkLine.gestureRecognizers?.first { $0 is UITapGestureRecognizer })
+        XCTAssertTrue(tap.isEnabled)
+        XCTAssertTrue(vc.chalkLine.accessibilityTraits.contains(.button))
+        vc.wins = 3
+        vc.losses = 1
+        vc.stats = GameStats(games: 2, streak: 1, bestStreak: 2, cardsUp: 30, bestGame: 460, worstGame: -45,
+                             timedGames: 2, timedWins: 1, moves: 150, winMoves: 90, seconds: 400, fewestWinMoves: 90, fastestWin: 185)
+        vc.showStats()
+        let page = try XCTUnwrap(vc.navigationController?.topViewController as? StatsViewController)
+        page.loadViewIfNeeded()
+        func value(_ section: Int, _ row: Int) -> String? {
+            let cell = page.tableView(page.tableView, cellForRowAt: IndexPath(row: row, section: section))
+            return (cell.contentConfiguration as? UIListContentConfiguration)?.secondaryText
+        }
+        XCTAssertEqual(value(0, 2), "75%")
+        XCTAssertEqual(value(1, 1), "$460")
+        XCTAssertEqual(value(1, 3), "15.0")
+        XCTAssertEqual(value(2, 0), "75")
+        XCTAssertEqual(value(3, 0), "3:20")
+        XCTAssertEqual(value(3, 1), "3:05")
+        XCTAssertEqual(StatsViewController.duration(3725), "1:02:05")
+    }
+
+    func waitUntil(_ condition: @escaping () -> Bool) {
+        wait(for: [expectation(for: NSPredicate { _, _ in condition() }, evaluatedWith: nil)], timeout: 20)
+    }
+
+    func testAutoMovesPutCardsUpOneAtATime() {
+        vc.dealAlmostWon()
+        let score = vc.score
+        vc.autoMoves = true
+        vc.finishTurn()
+        XCTAssertTrue(vc.autoMoving)
+        XCTAssertEqual(vc.suitStacks.map { $0!.cards.count }.reduce(0, +), 36, "none go up straight away")
+        // The first goes up after a moment, and the next a moment later
+        let first = XCTestExpectation(description: "the first card is up")
+        DispatchQueue.main.asyncAfter(deadline: .now() + ViewController.finishInterval * 1.5) { first.fulfill() }
+        wait(for: [first], timeout: 2)
+        XCTAssertEqual(vc.suitStacks.map { $0!.cards.count }.reduce(0, +), 37)
+        waitUntil { self.vc.justWon }
+        XCTAssertEqual(vc.score, score + 5 * 16 + 250)
+    }
+
+    // In Klondike, a card Auto Moves puts up turns over the face-down card under it, as a move by hand does
+    func testAutoMovesTurnOverTheCardTheyUncover() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let column = cards("5H AS"), king = cards("KS")
+        let rest = PlayingCard.all.filter { !(column + king).contains($0) }
+        let table = Table(blind: [], deck: rest, deal: [], upper: Array(repeating: [], count: 4),
+                          lower: [column, king] + Array(repeating: [], count: 5), starter: 1, variant: .klondike,
+                          hidden: [1, 0, 0, 0, 0, 0, 0])
+        XCTAssertTrue(table.isValid)
+        vc.clearTable()
+        vc.build(table)
+        vc.redrawTable()
+        vc.autoMoves = true
+        vc.finishTurn()
+        waitUntil { !self.vc.autoMoving }
+        XCTAssertEqual(vc.suitStacks.map { $0!.cards.count }.reduce(0, +), 1)
+        let uncovered = try! XCTUnwrap(vc.cardStacks[0]!.cards.last)
+        XCTAssertEqual(vc.cardStacks[0]!.hidden, 0)
+        XCTAssertTrue(uncovered.faceUp)
+        XCTAssertTrue(uncovered.view.image === uncovered.faceImage)
+    }
+
+    func testDealingWhileAutoMovesAreGoingAddsToThem() {
+        setUpBoard(lower: deadLowerStacks(), deck: [take(1, .Hearts)], fub: [take(1, .Clubs)])
+        vc.autoMoves = true
+        vc.finishTurn()
+        vc.tapDeck()
+        vc.finishTurn()
+        waitUntil { !self.vc.autoMoving }
+        XCTAssertEqual(vc.suitStacks.map { $0!.cards.count }.reduce(0, +), 2)
+    }
+
+    func testUndoStopsAutoMoves() {
+        setUpBoard(lower: deadLowerStacks(), deck: [take(2, .Hearts)], fub: [take(1, .Clubs)])
+        vc.autoMoves = true
+        vc.finishTurn()
+        vc.undoMove(self)
+        XCTAssertFalse(vc.autoMoving)
+        let expectation = XCTestExpectation(description: "nothing goes up")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { expectation.fulfill() }
+        wait(for: [expectation], timeout: 2)
+        XCTAssertTrue(vc.suitStacks.allSatisfy { $0!.cards.isEmpty })
     }
 
     func testWinNowWins() throws {
@@ -821,11 +1238,30 @@ final class Suze_SolitaireTests: XCTestCase {
         return card
     }
 
+    // One of the table's stacks of type, not yet used by this test, holding just cards, since the rules read the table
     func stack(_ type: cardStackType, _ cards: [Card]) -> CardStack {
-        let stack = CardStack(type: type)
-        cards.forEach { stack.addCard(toadd: $0) }
+        let ofType: [CardStack?]
+        switch type {
+            case .cardstack: ofType = vc.cardStacks
+            case .suitstack: ofType = vc.suitStacks
+            case .cell:      ofType = vc.cells
+            case .fub:       ofType = [vc.fub]
+            case .deal:      ofType = [vc.deal]
+            case .deck:      ofType = [vc.deck]
+        }
+        let stack = ofType.compactMap { $0 }.first { candidate in !self.usedStacks.contains { $0 === candidate } }!
+        self.usedStacks.append(stack)
+        for card in stack.cards.reversed() {
+            card.cardParent = nil
+            stack.removeCard(toRemove: card)
+        }
+        for card in cards {
+            stack.addCard(toadd: card)
+            vc.viewTagToStack[card.view.tag] = stack
+        }
         return stack
     }
+    var usedStacks = [CardStack]()
 
     func accepts(_ card: Card, from source: CardStack, to destination: CardStack) -> Bool {
         vc.activeCard = card
@@ -887,10 +1323,12 @@ final class Suze_SolitaireTests: XCTestCase {
     func testSwappingARunBetweenMatchingCardsIsntAMove() {
         // The 5 of Spades could go from the 6 of Diamonds to the 6 of Hearts, but that only swaps the red sixes
         setUpBoard(lower: [[take(6, .Diamonds), take(5, .Spades)], [take(6, .Hearts)], [take(9, .Clubs)], [take(9, .Diamonds)]])
+        XCTAssertNil(vc.table().findMove())
         XCTAssertEqual(vc.playState(), .stuck)
-        // Off the Jack, it uncovers a new card
+        // Off the Jack, it uncovers a new card, though nothing ever goes up after it, so there are still no moves left
         setUpBoard(lower: [[take(11, .Clubs), take(5, .Spades)], [take(6, .Hearts)], [take(9, .Clubs)], [take(9, .Diamonds)]])
-        XCTAssertEqual(vc.playState(), .canPlay)
+        XCTAssertNotNil(vc.table().findMove())
+        XCTAssertEqual(vc.playState(), .stuck)
     }
 
     func testNoMovesBannerFollowsTheGameAndTheMenu() throws {
@@ -906,7 +1344,7 @@ final class Suze_SolitaireTests: XCTestCase {
         // Playing it leaves nothing, once the deal is a few seconds old
         let four = vc.deal!.cards.last!
         vc.performMove(card: four, from: vc.deal!, to: vc.cardStacks[0]!)
-        vc.dealtDate = nil
+        vc.lastTouchDate = nil
         vc.finishTurn()
         XCTAssertEqual(vc.noMovesBanner?.accessibilityIdentifier, "No moves left")
 
@@ -934,27 +1372,46 @@ final class Suze_SolitaireTests: XCTestCase {
 
     func testNoMovesLeftWaitsAfterTheDeal() {
         setUpBoard(lower: deadLowerStacks())
-        vc.dealtDate = Date()
+        vc.lastTouchDate = Date()
         vc.updateNoMovesBanner()
         XCTAssertNil(vc.noMovesBanner, "a game that was just dealt gets a few seconds before it's called")
         XCTAssertNotNil(vc.noMovesBannerTimer)
-        vc.dealtDate = Date(timeIntervalSinceNow: -ViewController.noMovesBannerDelay)
+        vc.lastTouchDate = Date(timeIntervalSinceNow: -ViewController.noMovesBannerDelay)
         vc.updateNoMovesBanner()
         XCTAssertEqual(vc.noMovesBanner?.accessibilityIdentifier, "No moves left")
         XCTAssertNil(vc.noMovesBannerTimer)
 
         // "Nothing to play" goes away when the deck is tapped, and waits again before coming back
         setUpBoard(lower: deadLowerStacks(), deck: [take(4, .Hearts), take(2, .Clubs), take(10, .Hearts), take(8, .Clubs)])
-        vc.dealtDate = nil
+        vc.lastTouchDate = nil
         vc.updateNoMovesBanner()
         XCTAssertEqual(vc.noMovesBanner?.accessibilityIdentifier, "Nothing to play")
         vc.tapDeck()
         vc.finishTurn()
         XCTAssertNil(vc.noMovesBanner, "dealing hides the banner")
         XCTAssertNotNil(vc.noMovesBannerTimer)
-        vc.dealtDate = Date(timeIntervalSinceNow: -ViewController.noMovesBannerDelay)
+        vc.lastTouchDate = Date(timeIntervalSinceNow: -ViewController.noMovesBannerDelay)
         vc.updateNoMovesBanner()
         XCTAssertEqual(vc.noMovesBanner?.accessibilityIdentifier, "Nothing to play")
+    }
+
+    func testTouchingTheScreenPutsOffTheNoMovesBanner() throws {
+        setUpBoard(lower: deadLowerStacks())
+        vc.lastTouchDate = Date(timeIntervalSinceNow: -ViewController.noMovesBannerDelay + 1)
+        vc.updateNoMovesBanner()
+        XCTAssertNil(vc.noMovesBanner)
+
+        // Picking up a card and letting go without moving it counts, as any touch does
+        let watcher = try XCTUnwrap(vc.view.gestureRecognizers?.first { $0 is TouchWatcher })
+        watcher.touchesBegan([], with: UIEvent())
+        watcher.touchesCancelled([], with: UIEvent())
+        let touched = try XCTUnwrap(vc.lastTouchDate)
+        XCTAssertLessThan(-touched.timeIntervalSinceNow, 1)
+
+        // The timer set before the touch finds it, and waits out the rest instead of showing the banner
+        vc.noMovesBannerTimer?.perform()
+        XCTAssertNil(vc.noMovesBanner)
+        XCTAssertNotNil(vc.noMovesBannerTimer)
     }
 
     func testHintWigglesTheCardToMove() throws {
@@ -975,7 +1432,7 @@ final class Suze_SolitaireTests: XCTestCase {
         // Asking for a hint shows "No moves left" even with the banner turned off and the game just dealt
         vc.showsNoMoves = false
         setUpBoard(lower: deadLowerStacks())
-        vc.dealtDate = Date()
+        vc.lastTouchDate = Date()
         vc.showHint()
         XCTAssertEqual(vc.noMovesBanner?.accessibilityIdentifier, "No moves left")
     }
@@ -1021,6 +1478,47 @@ final class Suze_SolitaireTests: XCTestCase {
         }
     }
 
+    func testCardsGoUpSoTheColorsAlternate() {
+        setUpBoard(lower: deadLowerStacks(), fub: [take(1, .Clubs), take(1, .Spades), take(1, .Diamonds), take(1, .Hearts)])
+        let score = vc.score
+        while let card = vc.fub!.cards.last {
+            XCTAssertTrue(vc.putUp(card: card, from: vc.fub!))
+        }
+        XCTAssertEqual(vc.score, score + 20, "$5 a card")
+        XCTAssertEqual(vc.suitStacks.map { $0!.cards.first!.suit }, [.Hearts, .Spades, .Diamonds, .Clubs])
+
+        // A red dragged up second leaves no way to alternate, so the next red goes where it clashes least
+        setUpBoard(lower: deadLowerStacks(), fub: [take(1, .Diamonds)])
+        vc.suitStacks[1]!.addCard(toadd: take(1, .Hearts))
+        XCTAssertTrue(vc.putUp(card: vc.fub!.cards.last!, from: vc.fub!))
+        XCTAssertEqual(vc.suitStacks[3]!.cards.first?.suit, .Diamonds)
+    }
+
+    func testPuttingACardUpFinishesACertainWin() throws {
+        vc.dealAlmostWon()
+        let score = vc.score
+        let left = vc.cardStacks.reduce(0) { $0 + $1!.cards.count }
+        let source = try XCTUnwrap(vc.cardStacks.compactMap { $0 }.first { vc.upperStack(for: $0.cards.last!, from: $0) != nil })
+        XCTAssertTrue(vc.putUp(card: source.cards.last!, from: source))
+        vc.finishTurn()
+        XCTAssertTrue(vc.finishingWin)
+        XCTAssertFalse(vc.justWon, "the rest go up one at a time")
+        XCTAssertFalse(vc.view.isUserInteractionEnabled)
+        waitUntil { self.vc.justWon }
+        XCTAssertEqual(vc.suitStacks.map { $0!.cards.count }, [13, 13, 13, 13])
+        XCTAssertEqual(vc.score, score + 5 * left + 250)
+        XCTAssertTrue(vc.view.isUserInteractionEnabled)
+    }
+
+    func testAWinThatIsntCertainWaitsForThePlayer() {
+        // A card still in the deck
+        setUpBoard(lower: deadLowerStacks(), deck: [take(2, .Clubs)], fub: [take(1, .Clubs)])
+        XCTAssertTrue(vc.putUp(card: vc.fub!.cards.last!, from: vc.fub!))
+        XCTAssertFalse(vc.winIsCertain())
+        vc.finishTurn()
+        XCTAssertFalse(vc.finishingWin)
+    }
+
     func testDoubleTapPutsUpTheTopCardWithoutDelayingTouches() throws {
         let doubleTap = try XCTUnwrap(vc.view.gestureRecognizers?.compactMap { $0 as? UITapGestureRecognizer }.first { $0.numberOfTapsRequired == 2 })
         XCTAssertFalse(doubleTap.delaysTouchesEnded, "taps and drops would wait for the double tap to fail")
@@ -1054,13 +1552,131 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.finishTurn()
         XCTAssertNotNil(dealt.view.layer.animation(forKey: "position"), "laying out again without moving anything doesn't cut it short")
 
-        // The card the new ones land on fades to blank while they slide over it
+        // The card the new ones land on keeps its face, and the shadow it cast, until they're down, then goes blank,
+        // blending into its new shadow over the end of their slide
         let landedOn = try XCTUnwrap(vc.deal!.cards.last)
+        let cast = (opacity: landedOn.view.layer.shadowOpacity, path: landedOn.view.layer.shadowPath)
+        XCTAssertEqual(cast.opacity, Card.shadowOpacity)
         vc.tapDeck()
         XCTAssertTrue(landedOn.view.image === Card.blankFaceImage)
-        let fade = try XCTUnwrap(landedOn.view.layer.animationKeys()?.compactMap { landedOn.view.layer.animation(forKey: $0) }
-            .first { $0 is CATransition }, "fades rather than switching")
-        XCTAssertEqual(fade.duration, ViewController.slideDuration, accuracy: 0.01)
+        let covering = try XCTUnwrap(landedOn.view.layer.animation(forKey: "covering"))
+        XCTAssertEqual(covering.duration, ViewController.dealDuration, accuracy: 0.01)
+        // Its face drawn sharp at its size, not its art's small bitmap stretched over it
+        let held = try XCTUnwrap((covering as? CABasicAnimation)?.fromValue as! CGImage?)
+        XCTAssertEqual(CGFloat(held.width), (landedOn.view.bounds.width * landedOn.view.traitCollection.displayScale).rounded(), accuracy: 1)
+        XCTAssertGreaterThan(held.width, try XCTUnwrap(landedOn.faceImage.cgImage).width)
+        // Over its face, it goes blank only where they've passed, which, before they've shown anywhere, is nowhere
+        let sweep = try XCTUnwrap(vc.coverings[landedOn.view.tag])
+        XCTAssertTrue(sweep.overlay.superlayer === landedOn.view.layer)
+        XCTAssertTrue(sweep.overlay.contents as! CGImage === Card.blankFaceImage.cgImage)
+        XCTAssertTrue(try XCTUnwrap(sweep.mask.path).isEmpty)
+        // A card passing down over its top blanks all it's passed over, even once it's gone by
+        let card = CGRect(x: 0, y: 0, width: 10, height: 14)
+        let swept = CoveringSweep.hull([card.offsetBy(dx: 0, dy: -20), card.offsetBy(dx: 0, dy: 3)].flatMap {
+            [CGPoint(x: $0.minX, y: $0.minY), CGPoint(x: $0.maxX, y: $0.minY), CGPoint(x: $0.maxX, y: $0.maxY), CGPoint(x: $0.minX, y: $0.maxY)]
+        })
+        let path = CGMutablePath()
+        path.addLines(between: swept)
+        path.closeSubpath()
+        XCTAssertTrue(path.contains(CGPoint(x: 5, y: 1)))
+        XCTAssertFalse(path.contains(CGPoint(x: 5, y: 18)))
+        let shadow = try XCTUnwrap(landedOn.view.layer.animation(forKey: "shadow") as? CAAnimationGroup)
+        XCTAssertEqual(shadow.duration, ViewController.dealDuration, accuracy: 0.01)
+        let parts = try XCTUnwrap(shadow.animations as? [CAKeyframeAnimation])
+        let opacity = try XCTUnwrap(parts.first { $0.keyPath == "shadowOpacity" })
+        XCTAssertEqual(opacity.values as? [Float], [cast.opacity, cast.opacity, landedOn.view.layer.shadowOpacity])
+        XCTAssertEqual(opacity.keyTimes?.last, 1)
+        if let path = parts.first(where: { $0.keyPath == "shadowPath" }) {
+            XCTAssertTrue((path.values![0] as! CGPath) == cast.path)
+            XCTAssertTrue((path.values![2] as! CGPath) == landedOn.view.layer.shadowPath)
+        }
+        // The new top card's shadow, cast as it comes, needs no waiting
+        XCTAssertNil(vc.deal!.cards.last!.view.layer.animation(forKey: "shadow"))
+        // Uncovered again before they land, it shows its whole shadow at once
+        vc.undoMove(vc.undoBarButtonItem)
+        XCTAssertTrue(vc.deal!.cards.last === landedOn)
+        XCTAssertNil(landedOn.view.layer.animation(forKey: "shadow"))
+        XCTAssertTrue(landedOn.view.image === landedOn.faceImage)
+        XCTAssertNil(sweep.overlay.superlayer, "nothing blank over the face it shows again")
+        XCTAssertNil(vc.coverings[landedOn.view.tag])
+    }
+
+    // Deals, recycles and undoes at random, often faster than the cards can get where they're going, then checks that
+    // once they've all settled every card is where the table puts it, looks as it should, and sits flat in order
+    func testDealingQuicklyLeavesEveryCardRight() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled)
+        self.executionTimeAllowance = 180
+        // In a window, so the slides and turns play out and finish
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = vc.navigationController
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for variant in [Variant.suze, .klondike, .spider] {
+            if variant != .suze {
+                switchTo(variant, suits: 2)
+            }
+            vc.view.frame = window.bounds
+            vc.redrawTable()
+            try self.dealQuickly(variant)
+        }
+    }
+
+    func dealQuickly(_ variant: Variant) throws {
+        var random = SeededGenerator(seed: 7)
+        for step in 0..<60 {
+            if Int.random(in: 0..<8, using: &random) == 0 && vc.canUndo {
+                vc.undoMove(self)
+            }
+            else {
+                vc.tapDeck()
+                vc.finishTurn()
+            }
+            // Sometimes long enough for a turn to finish, mostly not; the cards show what they should all along, and only
+            // their animations show them turning over
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: Double.random(in: 0.01...0.35, using: &random)))
+            try self.checkTable(after: "\(variant) step \(step)")
+            if step % 30 == 29 {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: ViewController.dealDuration + 0.3))
+                try self.checkSettledTable(after: "\(variant) step \(step)")
+            }
+        }
+    }
+
+    // Once the cards have settled: nothing's still moving, and every card is where laying out the table again puts it
+    func checkSettledTable(after: String) throws {
+        for card in vc.viewTagToCard.values.compactMap({ $0 }) {
+            XCTAssertNil(card.view.layer.animationKeys(), "\(after): \(card) is still moving")
+        }
+        let frames = vc.cardFrames()
+        vc.redrawTable()
+        XCTAssertEqual(vc.cardFrames(), frames, "\(after): cards out of place")
+        try self.checkTable(after: after)
+    }
+
+    // At any moment: every card flat on the table, each stack's cards its views, in order, and each card showing what
+    // it should
+    func checkTable(after: String) throws {
+        for card in vc.viewTagToCard.values.compactMap({ $0 }) {
+            XCTAssertEqual(card.view.layer.zPosition, 0, "\(after): \(card) is held up")
+            XCTAssertTrue(CATransform3DIsIdentity(card.view.layer.transform), "\(after): \(card) is turned")
+        }
+        for stack in allStacks(vc).compactMap({ $0 }) {
+            let views = stack.view.subviews.compactMap { $0 as? UIImageView }.filter { vc.viewTagToCard[$0.tag] != nil }
+            XCTAssertEqual(views.map(\.tag), stack.cards.map { $0.view.tag }, "\(after): \(stack.stackType) out of order")
+        }
+        for stack in vc.cardStacks.compactMap({ $0 }) {
+            for (i, card) in stack.cards.enumerated() {
+                XCTAssertTrue(card.view.image === (i < stack.hidden ? Card.backImage : card.faceImage), "\(after): a column's card")
+            }
+        }
+        for stack in [vc.deal, vc.fub].compactMap({ $0 }) where !stack.cards.isEmpty {
+            XCTAssertTrue(stack.cards.last!.view.image === stack.cards.last!.faceImage, "\(after): \(stack.stackType)'s top card")
+            XCTAssertTrue(stack.cards.dropLast().allSatisfy { $0.view.image === (stack.squared ? $0.faceImage : Card.blankFaceImage) }, "\(after): \(stack.stackType)'s covered cards")
+        }
+        if let top = vc.deck?.cards.last {
+            XCTAssertTrue(top.view.image === Card.backImage, "\(after): the deck's top card")
+            XCTAssertTrue(vc.deck!.cards.dropLast().allSatisfy { $0.view.image === Card.blankFaceImage }, "\(after): the deck's layers")
+        }
     }
 
     func testDealingAgainFinishesTheLastDealsSlide() throws {
@@ -1105,6 +1721,46 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertNil(vc.tableTapStart, "a touch on the blind isn't a tap on the table")
         vc.beginTouch(at: .zero, on: fub.cards.last!.view)
         XCTAssertTrue(vc.activeCard === fub.cards.last)
+    }
+
+    // Klondike's deal is squared, so nothing of the cards under its top one shows, and they keep their faces rather than
+    // going blank as cards are dealt over them
+    func testKlondikesSquaredDealKeepsItsCardsFaces() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.switchGame(to: .klondike)
+        vc.redrawTable()
+        for _ in 0..<3 {
+            vc.tapDeck()
+        }
+        let deal = vc.deal!.cards
+        XCTAssertGreaterThan(deal.count, 1)
+        XCTAssertTrue(vc.deal!.squared)
+        XCTAssertTrue(deal.allSatisfy { $0.view.image === $0.faceImage })
+    }
+
+    // A card that can't be picked up, dragged onto a column, leaves the table as it was, even as the first touch since
+    // the app opened, when no card has been picked up yet
+    func testDraggingACardThatCantBePickedUpChangesNothing() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.switchGame(to: .klondike)
+        vc.redrawTable()
+        let before = vc.table()
+        let faceDown = vc.cardStacks.last!!.cards.first!
+        let column = vc.cardStacks[1]!.view
+        let over = CGPoint(x: column.frame.midX, y: column.frame.minY + 10)
+        vc.beginTouch(at: vc.view.convert(faceDown.view.center, from: faceDown.view.superview), on: faceDown.view)
+        XCTAssertNil(vc.activeCard)
+        vc.endTouch(at: over)
+        XCTAssertEqual(vc.table(), before)
+
+        // Nor does it after another card has been picked up and put back
+        let top = vc.cardStacks[0]!.cards.last!
+        vc.beginTouch(at: vc.view.convert(top.view.center, from: top.view.superview), on: top.view)
+        vc.endTouch(at: vc.view.convert(top.view.center, from: top.view.superview))
+        vc.beginTouch(at: .zero, on: faceDown.view)
+        XCTAssertNil(vc.activeCardSourceStack)
+        vc.endTouch(at: over)
+        XCTAssertEqual(vc.table(), before)
     }
 
     func testTappingTheTableDeals() {
@@ -1154,6 +1810,8 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertTrue(accepts(run.cards[0], from: run, to: target))
         let notRun = stack(.cardstack, [take(9, .Clubs), take(3, .Diamonds)])
         XCTAssertFalse(accepts(notRun.cards[0], from: notRun, to: target))
+        // Suze has only four lower stacks
+        self.usedStacks.removeAll()
         let sameColor = stack(.cardstack, [take(9, .Diamonds), take(8, .Hearts)])
         XCTAssertFalse(accepts(sameColor.cards[0], from: sameColor, to: stack(.cardstack, [take(10, .Clubs)])))
     }
@@ -1243,7 +1901,7 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.viewTagToStack[starter.view.tag] = vc.cardStacks[1]
         vc.autoMoves = true
         vc.finishTurn()
-        XCTAssertTrue(vc.suitStacks.contains { $0!.cards.contains { $0 === starter } }, "auto moves should have put the card up")
+        waitUntil { self.vc.suitStacks.contains { $0!.cards.contains { $0 === starter } } }
         assertLinksConsistent()
 
         // Move a run, undo it, and recycle the deck
@@ -1391,17 +2049,40 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertNotNil(card.view.layer.animation(forKey: "hint"))
     }
 
-    func testUndoSwipesStartOnlyBelowTheCards() {
-        let bottom = vc.cardsBottom()
-        let below = CGPoint(x: 4, y: bottom + 20), among = CGPoint(x: 4, y: bottom - 20)
-        XCTAssertTrue(vc.edgeSwipeCanBegin(from: .left, at: below))
-        XCTAssertFalse(vc.edgeSwipeCanBegin(from: .left, at: among))
-        // Hints come from anywhere along the right edge
-        XCTAssertTrue(vc.edgeSwipeCanBegin(from: .right, at: CGPoint(x: vc.view.bounds.width - 4, y: among.y)))
+    func testEdgeSwipesStartOnlyBelowTheCardsAtThatEdge() {
+        // An iPad in landscape, where there's little room below the cards
+        vc.view.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+        vc.redrawTable()
+        for edge in [UIRectEdge.left, .right] {
+            let x = edge == .left ? 4 : vc.view.bounds.width - 4
+            let nearest = vc.cardsNearest(edge)
+            XCTAssertFalse(nearest.isEmpty)
+            let bottom = nearest.map(\.maxY).max()!
+            XCTAssertTrue(vc.edgeSwipeCanBegin(from: edge, at: CGPoint(x: x, y: bottom + 40)))
+            for frame in nearest {
+                XCTAssertFalse(vc.edgeSwipeCanBegin(from: edge, at: CGPoint(x: x, y: frame.midY)))
+            }
+        }
+    }
+
+    func testEdgeSwipesDontStartBesideAFannedColumn() {
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.switchGame(to: .klondike)
+        vc.redrawTable()
+        for (edge, column) in [(UIRectEdge.left, vc.cardStacks.first!!), (.right, vc.cardStacks.last!!)] {
+            // The last card of the column nearest the edge, fanned down below the rest
+            let card = try! XCTUnwrap(column.cards.last)
+            let frame = vc.view.convert(card.view.frame, from: card.view.superview!)
+            let x = edge == .left ? 4 : vc.view.bounds.width - 4
+            XCTAssertFalse(vc.edgeSwipeCanBegin(from: edge, at: CGPoint(x: x, y: frame.maxY - 4)))
+            XCTAssertTrue(vc.edgeSwipeCanBegin(from: edge, at: CGPoint(x: x, y: frame.maxY + 40)))
+        }
     }
 
     func testEdgeSwipesWaitOutTheCelebration() {
-        let below = CGPoint(x: 4, y: vc.cardsBottom() + 20)
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.redrawTable()
+        let below = CGPoint(x: 4, y: (vc.cardsNearest(.left) + vc.cardsNearest(.right)).map(\.maxY).max()! + 40)
         XCTAssertTrue(vc.edgeSwipeCanBegin(from: .left, at: below))
         restoreWonTable(vc)
         vc.finishTurn()
@@ -1409,11 +2090,152 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertFalse(vc.edgeSwipeCanBegin(from: .right, at: below))
     }
 
+    // MARK: Winnable Deals Only
+
+    // Each list New Game deals from, with the name of the Android app's copy
+    let winnableLists: [(Dealing, Variant, Int, String)] = [
+        (.theory, .suze, 1, "theory"), (.cunning, .suze, 1, "cunning"),
+        (.theory, .klondike, 1, "klondike1_theory"), (.cunning, .klondike, 1, "klondike1_cunning"),
+        (.theory, .klondike, 3, "klondike3_theory"), (.cunning, .klondike, 3, "klondike3_cunning"),
+    ]
+
+    func testWinnableDealsAreTheAndroidAppsAndWholeDecks() throws {
+        for (dealing, variant, draw, kind) in self.winnableLists {
+            let lines = try XCTUnwrap(dealing.deals(for: variant, draw: draw)).lines
+            XCTAssertGreaterThan(lines.count, 500, kind)
+            for line in lines {
+                XCTAssertEqual(Set(WinnableDeals.decode(line)).count, 52, line)
+            }
+            // The Android app plays them through with the solver's moves (WinnableDealsTest), so both apps need the same lists
+            let android = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("android/app/src/main/res/raw/deals_\(kind).txt")
+            XCTAssertEqual(WinnableDeals(text: try String(contentsOf: android, encoding: .utf8)).lines, lines)
+        }
+        XCTAssertNil(Dealing.random.deals())
+        XCTAssertNil(Dealing.theory.deals(for: .spider))
+        XCTAssertNil(Dealing.cunning.deals(for: .freeCell))
+    }
+
+    // The moves scripts/winnable-deals.py won the first Klondike deals of each list with win them under the app's rules,
+    // with their suits swapped as New Game may deal them (the Android app does the same with Suze's, WinnableDealsTest)
+    func testKlondikesWinnableDealsWinWithTheFoundMoves() throws {
+        for (dealing, variant, draw, kind) in self.winnableLists where variant == .klondike {
+            let lines = try XCTUnwrap(dealing.deals(for: variant, draw: draw)).lines
+            let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("android/app/src/test/resources/solutions_\(kind).txt")
+            let solutions = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map(String.init)
+            XCTAssertEqual(solutions.count, 100, kind)
+            for (i, solution) in solutions.enumerated() {
+                let parts = solution.components(separatedBy: " | ")
+                let ids = parts[0].split(separator: " ").compactMap { Int($0) }
+                XCTAssertEqual(String(ids.map { WinnableDeals.letters[$0] }), lines[i])
+                for swap in [0, i % 8] {
+                    let relabel = { (id: Int) in PlayingCard(id: WinnableDeals.relabel(id, shift: 0, swap: swap)) }
+                    var table = Table.klondike(ids.map(relabel), draw: draw)
+                    for move in parts[1].split(separator: " ").map(String.init) {
+                        if move == "D" {
+                            table = table.dealt()
+                            continue
+                        }
+                        let halves = move.components(separatedBy: ">")
+                        let card = relabel(Int(halves[0])!)
+                        let from = try XCTUnwrap(table.spot(of: card), "\(kind) deal \(i), \(move)")
+                        let index = try XCTUnwrap(table.cards(from).firstIndex(of: card))
+                        let to = halves[1] == "U" ? table.upperSpots.first { table.canMove(from, index, to: $0) } : Spot.lower(Int(halves[1].dropFirst())!)
+                        guard let to, table.canMove(from, index, to: to) else {
+                            XCTFail("\(kind) deal \(i), swap \(swap): \(move) isn't allowed")
+                            break
+                        }
+                        table = table.move(from, index, to: to)
+                    }
+                    XCTAssertTrue(table.isWon, "\(kind) deal \(i), swap \(swap)")
+                }
+            }
+        }
+    }
+
+    func testRelabellingMatchesTheAndroidApp() {
+        // The Ace of Clubs, a rank higher and swapped to red, is the Two of Diamonds
+        XCTAssertEqual(WinnableDeals.relabel(0, shift: 1, swap: 4), 14)
+        // The King of Hearts, round to an Ace and swapped with Diamonds
+        XCTAssertEqual(WinnableDeals.relabel(38, shift: 1, swap: 2), 13)
+        for swap in 0..<8 {
+            for shift in 0..<13 {
+                XCTAssertEqual(Set((0..<52).map { WinnableDeals.relabel($0, shift: shift, swap: swap) }).count, 52)
+            }
+        }
+    }
+
+    func testNewGameDealsAWinnableDealWhenAsked() {
+        XCTAssertEqual(vc.dealing, .random, "deals are random on a fresh install")
+        for dealing in [Dealing.theory, .cunning] {
+            vc.dealing = dealing
+            vc.startNewGameWithSender(sender: vc)
+            let dealt = tags(vc.fub) + tags(vc.suitStacks[0]) + tags(vc.deck) + vc.cardStacks.flatMap(tags)
+            // Undoing each way a line could have been turned and swapped should give one of the lines
+            let lines = Set(dealing.deals()!.lines)
+            let found = (0..<13).contains { shift in
+                (0..<8).contains { swap in
+                    var undo = [Int: Int]()
+                    for tag in 0..<52 {
+                        undo[WinnableDeals.relabel(tag, shift: shift, swap: swap)] = tag
+                    }
+                    return lines.contains(String(dealt.map { WinnableDeals.letters[undo[$0]!] }))
+                }
+            }
+            XCTAssertTrue(found, dealing.title)
+        }
+    }
+
+    func testKlondikeDealsAWinnableDealWhenAsked() throws {
+        vc.switchGame(to: .klondike)
+        for draw in [1, 3] {
+            vc.klondikeDraw = draw
+            for dealing in [Dealing.theory, .cunning] {
+                vc.dealing = dealing
+                vc.startNewGameWithSender(sender: vc)
+                let table = vc.table()
+                XCTAssertEqual(table.draw, draw)
+                let lines = Set(try XCTUnwrap(dealing.deals(for: .klondike, draw: draw)).lines)
+                // Its suits may be swapped about, but not its ranks turned
+                let found = (0..<8).contains { swap in
+                    var undo = [Int: Int]()
+                    for tag in 0..<52 {
+                        undo[WinnableDeals.relabel(tag, shift: 0, swap: swap)] = tag
+                    }
+                    return lines.contains(String((table.lower.joined() + table.deck).map { WinnableDeals.letters[undo[$0.id]!] }))
+                }
+                XCTAssertTrue(found, "\(dealing.title), draw \(draw)")
+            }
+        }
+        // The menu offers it in Klondike, as in Suze, but not the other games
+        XCTAssertTrue(Dealing.offered(in: .klondike))
+        XCTAssertFalse(Dealing.offered(in: .spider))
+        XCTAssertFalse(Dealing.offered(in: .freeCell))
+    }
+
     func testRulesTextIsNumberedWithoutAsterisks() {
         let text = HowToPlayViewController.rulesText().string
         XCTAssertFalse(text.contains("*"))
         XCTAssertEqual(text.components(separatedBy: "\n").count, HowToPlayViewController.rules.count)
         XCTAssertTrue(text.hasPrefix("1.\t"))
+    }
+
+    func testHowToPlayShowsEachGamesNameAndHistoryAboveItsRules() {
+        for variant in Variant.allCases {
+            let text = HowToPlayViewController.pageText(for: variant).string
+            XCTAssertTrue(text.hasPrefix(variant.title + "\n" + HowToPlayViewController.history(for: variant) + "\nRules\n1.\t"), variant.title)
+            XCTAssertTrue(text.hasSuffix(HowToPlayViewController.rulesText(for: variant).string), variant.title)
+        }
+        // It starts on the game being played, and the picker switches it
+        UserDefaults.standard.set(Variant.spider.rawValue, forKey: ViewController.variantKey)
+        let page = HowToPlayViewController()
+        page.loadViewIfNeeded()
+        XCTAssertEqual(page.picker.selectedSegmentIndex, Variant.allCases.firstIndex(of: .spider))
+        XCTAssertTrue(page.textView.text.hasPrefix("Spider\n"))
+        page.picker.selectedSegmentIndex = 1
+        page.picker.sendActions(for: .valueChanged)
+        XCTAssertTrue(page.textView.text.hasPrefix("Klondike\n"))
     }
 
     func testRestoreRejectsInvalidBoard() throws {
@@ -1457,6 +2279,38 @@ final class Suze_SolitaireTests: XCTestCase {
         XCTAssertFalse(vc.canUndo, "back to the start")
     }
 
+    // The app can be closed while it's in the background, and the game is put back from its save
+    func testUnlimitedUndoReachesTheStartOfTheGameAfterTheAppIsClosed() {
+        vc.hasUnlimitedUndo = true
+        var tables = [allStacks(vc).map(tags)]
+        for _ in 0..<4 {
+            vc.tapDeck()
+            vc.finishTurn()
+            tables.append(allStacks(vc).map(tags))
+        }
+        vc.saveGame()
+        vc.clearTable()
+        vc.undoHistory.removeAll()
+        vc.loadGame()
+        vc.redrawTable()
+        XCTAssertEqual(allStacks(vc).map(tags), tables.last)
+        for table in tables.dropLast().reversed() {
+            XCTAssertTrue(vc.canUndo)
+            vc.undoMove(self)
+            XCTAssertEqual(allStacks(vc).map(tags), table)
+        }
+        XCTAssertFalse(vc.canUndo, "back to the start")
+
+        // Nor does playing another game and coming back lose the turns
+        vc.tapDeck()
+        vc.finishTurn()
+        vc.switchGame(to: .klondike)
+        vc.switchGame(to: .suze)
+        XCTAssertTrue(vc.canUndo)
+        vc.undoMove(self)
+        XCTAssertEqual(allStacks(vc).map(tags), tables.first)
+    }
+
     func testUnlimitedUndoTakesBackAutoMovesWithTheTurn() throws {
         setUpBoard(lower: deadLowerStacks(), deal: [take(4, .Hearts)], fub: [take(1, .Clubs)])
         // Snapshots are of whole games, so the rest of the cards go in the deck
@@ -1472,7 +2326,7 @@ final class Suze_SolitaireTests: XCTestCase {
         let before = allStacks(vc).map(tags)
         vc.performMove(card: try XCTUnwrap(vc.deal!.cards.last), from: vc.deal!, to: vc.cardStacks[0]!)
         vc.finishTurn()
-        XCTAssertEqual(vc.suitStacks.map { $0!.cards.count }.reduce(0, +), 1, "the ace went up by itself")
+        waitUntil { self.vc.suitStacks.map { $0!.cards.count }.reduce(0, +) == 1 }
         XCTAssertTrue(vc.canUndo, "auto moves don't use up the undo")
         vc.undoMove(self)
         XCTAssertEqual(allStacks(vc).map(tags), before)
@@ -1551,4 +2405,540 @@ final class Suze_SolitaireTests: XCTestCase {
         vc.hasUnlimitedUndo = true
         XCTAssertEqual(try titles(), ["Unlimited Undo"])
     }
+
+    // On iPad too, where it once seemed not to take
+    func testALongPressOnTheScoreShowsTheDebugMenusAlert() throws {
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = vc.navigationController
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let chalk = vc.chalkLine
+        XCTAssertTrue(window.hitTest(chalk.convert(CGPoint(x: chalk.bounds.midX, y: chalk.bounds.midY), to: window), with: nil) === chalk,
+                      "nothing covers the score")
+        let press = try XCTUnwrap(chalk.gestureRecognizers?.compactMap { $0 as? UILongPressGestureRecognizer }.first)
+        XCTAssertTrue(press.isEnabled)
+        press.state = .began
+        vc.scorePressed(press)
+        let alert = try XCTUnwrap(vc.presentedViewController as? UIAlertController)
+        XCTAssertEqual(alert.title, "Debug Menu")
+        alert.dismiss(animated: false)
+        window.isHidden = true
+    }
 }
+
+// MARK: - The other games
+
+extension Suze_SolitaireTests {
+
+    // A Klondike, FreeCell or Spider game on the view controller's table
+    func switchTo(_ variant: Variant, suits: Int = 4) {
+        vc.spiderSuits = suits
+        vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        vc.switchGame(to: variant)
+    }
+
+    func testEachGameDealsItsOwnTable() {
+        for variant in [Variant.klondike, .freeCell, .spider] {
+            switchTo(variant, suits: 2)
+            let table = vc.table()
+            XCTAssertEqual(table.variant, variant)
+            XCTAssertTrue(table.isValid, variant.title)
+            XCTAssertEqual(vc.cardStacks.count, variant == .klondike ? 7 : variant == .freeCell ? 8 : 10)
+            XCTAssertEqual(vc.cells.count, variant == .freeCell ? 4 : 0)
+            XCTAssertNil(vc.fub)
+            XCTAssertEqual(vc.deck == nil, variant == .freeCell)
+            // Face-down cards show their backs, and only the top of each column is face up to start with
+            for case let stack? in vc.cardStacks {
+                for (i, card) in stack.cards.enumerated() {
+                    XCTAssertEqual(card.view.image === card.backImage, i < stack.hidden)
+                }
+            }
+            vc.redrawTable()
+            // Every stack is on the screen, in its row
+            for stack in vc.allStacks {
+                XCTAssertGreaterThanOrEqual(stack.view.frame.minX, 0, variant.title)
+                XCTAssertLessThanOrEqual(stack.view.frame.maxX, 390, variant.title)
+            }
+            XCTAssertLessThan(vc.suitStacks[0]!.view.frame.maxY, vc.cardStacks[0]!.view.frame.minY)
+        }
+    }
+
+    func testSwitchingGamesPicksUpWhereEachWasLeft() {
+        let suze = vc.table()
+        vc.score = 120
+        switchTo(.klondike)
+        let klondike = vc.table()
+        XCTAssertEqual(vc.score, 0, "only Suze plays for money")
+        vc.tapDeck()
+        let dealt = vc.table()
+        XCTAssertNotEqual(dealt, klondike)
+        vc.switchGame(to: .suze)
+        XCTAssertEqual(vc.table(), suze)
+        XCTAssertEqual(vc.score, 120)
+        vc.switchGame(to: .klondike)
+        XCTAssertEqual(vc.table(), dealt)
+        XCTAssertEqual(ViewController.savedVariant, .klondike)
+    }
+
+    func testAFaceDownCardTurnsOverOnceUncovered() {
+        switchTo(.klondike)
+        // A table where the Ace of Spades sits on six face-down cards, ready to go up
+        var table = vc.table()
+        let ace = PlayingCard.of(1, 3)
+        let from = table.spot(of: ace)!
+        table = table.with(from, table.cards(from).filter { $0 != ace }).settled()
+        let column = Spot.lower(6)
+        let under = Array(table.cards(column).prefix(6))
+        let rest = Array(table.cards(column).dropFirst(6))
+        table = table.with(column, under + [ace]).with(.deck, table.deck + rest)
+        table.hidden[6] = 6
+        XCTAssertTrue(table.isValid)
+        vc.clearTable()
+        vc.build(table)
+        vc.redrawTable()
+        let stack = vc.cardStacks[6]!
+        XCTAssertTrue(vc.putUp(card: stack.cards.last!, from: stack))
+        XCTAssertEqual(stack.hidden, 5)
+        XCTAssertTrue(stack.cards.last!.faceUp)
+        XCTAssertTrue(stack.cards.last!.view.image === stack.cards.last!.faceImage)
+        XCTAssertTrue(vc.table().isValid)
+    }
+
+    func testSpiderDealsARowAndPutsUpAFinishedRun() {
+        switchTo(.spider, suits: 1)
+        let before = vc.table()
+        vc.tapDeck()
+        XCTAssertEqual(vc.table().lower.map { $0.count }, before.lower.map { $0.count + 1 })
+        XCTAssertEqual(vc.deck!.cards.count, 40)
+        // Undo takes the deal back
+        vc.undoMove(vc)
+        XCTAssertEqual(vc.table(), before)
+        // A King to Two of Spades with the Ace beside it: moving the Ace on finishes the run, which goes up
+        let run = (2...13).reversed().map { PlayingCard.of($0, 3, copy: 0) }
+        let ace = PlayingCard.of(1, 3, copy: 0)
+        var pool = Table.spiderDeck(suits: 1).filter { !run.contains($0) && $0 != ace }
+        var lower = [run, Array(pool.prefix(4)) + [ace]]
+        pool.removeFirst(4)
+        for _ in 2..<10 {
+            lower.append(Array(pool.prefix(5)))
+            pool.removeFirst(5)
+        }
+        let table = Table(blind: [], deck: pool, deal: [], upper: Array(repeating: [], count: 8), lower: lower, starter: 1,
+                          variant: .spider, hidden: [0] + lower.dropFirst().map { $0.count - 1 }, suits: 1)
+        XCTAssertTrue(table.isValid)
+        vc.clearTable()
+        vc.build(table)
+        let lower1 = vc.cardStacks[1]!
+        vc.activeCard = lower1.cards.last!
+        XCTAssertTrue(vc.acceptCardMove(sourceStack: lower1, destinationStack: vc.cardStacks[0]!, onTopOfCard: nil))
+        vc.performMove(card: lower1.cards.last!, from: lower1, to: vc.cardStacks[0]!)
+        XCTAssertTrue(vc.cardStacks[0]!.cards.isEmpty)
+        XCTAssertEqual(vc.suitStacks[0]!.cards.count, 13)
+        XCTAssertTrue(vc.table().isValid)
+    }
+
+    func testKlondikeDealsOneOrThreeAsPicked() throws {
+        switchTo(.klondike)
+        vc.tapDeck()
+        XCTAssertEqual(vc.deal!.cards.count, 1)
+        // Draw Three from the next new game
+        vc.klondikeDraw = 3
+        XCTAssertEqual(vc.deal!.cards.count, 1)
+        vc.startNewGameWithSender(sender: vc)
+        let top3 = Array(vc.table().deck.suffix(3))
+        vc.tapDeck()
+        XCTAssertEqual(vc.table().deal, top3.reversed())
+        // It's saved with the game
+        vc.saveGame()
+        let restored = try self.makeViewController()
+        restored.view.frame = vc.view.frame
+        restored.loadGame()
+        XCTAssertEqual(restored.table().draw, 3)
+        XCTAssertEqual(restored.table(), vc.table())
+    }
+
+    func testFreeCellMovesRunsOnlyAsFarAsItsCellsCarry() {
+        switchTo(.freeCell)
+        let table = vc.table()
+        for spot in table.lowerSpots {
+            for i in table.cards(spot).indices.dropLast() where table.isRun(spot, i) {
+                // A run longer than the free cells could carry can't move
+                let length = table.cards(spot).count - i
+                for to in table.lowerSpots where table.accepts(table.cards(spot)[i], from: .lower, to: to) {
+                    XCTAssertEqual(table.canMove(spot, i, to: to), length <= table.freeCellCapacity(to: to))
+                }
+            }
+        }
+        // Any top card to a free cell
+        let cell = vc.cells[0]
+        let lower = vc.cardStacks[0]!
+        vc.activeCard = lower.cards.last!
+        XCTAssertTrue(vc.acceptCardMove(sourceStack: lower, destinationStack: cell, onTopOfCard: nil))
+        vc.performMove(card: lower.cards.last!, from: lower, to: cell)
+        XCTAssertEqual(cell.cards.count, 1)
+        XCTAssertTrue(vc.table().isValid)
+    }
+
+    // A FreeCell table with the five from the Jack of Hearts down in the first column and the Queen of Clubs alone in the
+    // second, every other card in the third to eighth, and the free cells empty
+    private func freeCellWithARun() -> Table {
+        let run = cards("JH 10S 9H 8S 7H"), queen = cards("QC")
+        let rest = PlayingCard.all.filter { !(run + queen).contains($0) }
+        let columns = stride(from: 0, to: rest.count, by: 8).map { Array(rest[$0..<min($0 + 8, rest.count)]) }
+        return Table(blind: [], deck: [], deal: [], upper: Array(repeating: [], count: 4),
+                     lower: [run, queen] + columns + Array(repeating: [], count: 6 - columns.count), starter: 1, variant: .freeCell,
+                     cells: Array(repeating: [], count: 4), hidden: Array(repeating: 0, count: 8))
+    }
+
+    // The same as the Android app's PatienceTest
+    func testFreeCellCarriesARunACardAtATimeThroughTheCellsAndEmptyColumns() {
+        // The five from the Jack down: four to the cells, the Jack across, then the four back onto it, last in first out
+        let open = freeCellWithARun()
+        XCTAssertTrue(open.isValid)
+        XCTAssertEqual(open.freeCellSteps(Move(from: .lower(0), index: 0, to: .lower(1))),
+                       (0..<4).map { Move(from: .lower(0), index: 4 - $0, to: .cell($0)) } + [Move(from: .lower(0), index: 0, to: .lower(1))] +
+                       (0..<4).reversed().map { Move(from: .cell($0), index: 0, to: .lower(1)) })
+
+        // In dealt games played a while, every run that moves together goes the same way a card at a time, each move one
+        // the rules allow, and through empty columns as well as cells
+        var throughColumns = 0
+        var generator = SeededGenerator(seed: 1)
+        for _ in 0..<150 {
+            var table = Table.deal(.freeCell, using: &generator)
+            for _ in 0..<Int.random(in: 10..<120, using: &generator) {
+                let moves = table.candidateMoves()
+                guard !moves.isEmpty else {
+                    break
+                }
+                for move in moves where table.cards(move.from).count - move.index > 1 {
+                    var stepped = table
+                    for step in table.freeCellSteps(move) {
+                        XCTAssertEqual(step.index, stepped.cards(step.from).count - 1)
+                        XCTAssertTrue(stepped.canMove(step.from, step.index, to: step.to), "\(step) in \(move)")
+                        if step.to.pile == .lower && step.to != move.to {
+                            throughColumns += 1
+                        }
+                        stepped = stepped.move(step)
+                    }
+                    XCTAssertEqual(stepped, table.move(move))
+                }
+                table = table.move(moves[Int.random(in: 0..<moves.count, using: &generator)])
+            }
+        }
+        XCTAssertGreaterThan(throughColumns, 0)
+        // Anything else is just itself
+        let klondike = Table.deal(.klondike)
+        let move = Move(from: .lower(0), index: 0, to: .lower(1))
+        XCTAssertEqual(klondike.freeCellSteps(move), [move])
+    }
+
+    // A FreeCell run dragged onto a column goes there at once by the rules, while each card is seen going back to its
+    // column, then through the free cells to its new place, and Auto Moves waits for it
+    func testTheFreeCellSolverWinsDealtGamesWithMovesTheRulesAllow() {
+        var generator = SeededGenerator(seed: 2)
+        var won = 0
+        for _ in 0..<40 {
+            var table = Table.deal(.freeCell, using: &generator)
+            guard case .win(let moves) = FreeCellSolver(table).solve() else {
+                continue
+            }
+            won += 1
+            for move in moves {
+                XCTAssertTrue(table.canMove(move.from, move.index, to: move.to), "\(move)")
+                table = table.move(move)
+            }
+            XCTAssertTrue(table.isWon)
+        }
+        XCTAssertGreaterThanOrEqual(won, 39)
+
+        // A game that's lost: the Kings fill the free cells, and Queens and Tens top the columns, so nothing can move
+        let kings = (0..<4).map { PlayingCard.of(13, $0) }
+        let tops = (0..<4).map { PlayingCard.of(12, $0) } + (0..<4).map { PlayingCard.of(10, $0) }
+        let rest = PlayingCard.all.filter { !kings.contains($0) && !tops.contains($0) }
+        let lost = Table(blind: [], deck: [], deal: [], upper: Array(repeating: [], count: 4),
+                         lower: (0..<8).map { Array(rest[$0 * 5..<$0 * 5 + 5]) + [tops[$0]] }, starter: 1, variant: .freeCell,
+                         cells: kings.map { [$0] }, hidden: Array(repeating: 0, count: 8))
+        XCTAssertTrue(lost.isValid)
+        XCTAssertEqual(FreeCellSolver(lost).solve(limit: 2000), .lost)
+    }
+
+    // Putting the Six of Clubs up too soon leaves the Five of Diamonds nowhere to go, and the game lost
+    private func freeCellOneMoveFromLost() -> (table: Table, losing: Move) {
+        let table = Table(blind: [], deck: [], deal: [],
+                          upper: [cards("AH 2H 3H 4H 5H 6H"), cards("AS 2S 3S 4S 5S 6S 7S 8S"), cards("AC 2C 3C 4C 5C"), []],
+                          lower: [cards("5D"), cards("JC 10D"), cards("JD 10S 9H"), cards("AD 10C 7H QS"), cards("8C 7D 6C"),
+                                  cards("KD QC JH"), cards("9C QD 8H KH KS QH JS 10H 9S 8D 7C 6D"), cards("9D")],
+                          starter: 1, variant: .freeCell, cells: [cards("3D"), cards("2D"), cards("4D"), cards("KC")],
+                          hidden: Array(repeating: 0, count: 8))
+        return (table, Move(from: .lower(4), index: 2, to: .upper(2)))
+    }
+
+    func testHintSaysWhenFreeCellCantBeWonAndUndoGoesBackToWhereItCould() throws {
+        let (table, losing) = freeCellOneMoveFromLost()
+        XCTAssertTrue(table.isValid)
+        guard case .moves = table.hint() else {
+            return XCTFail("no winning hint")
+        }
+        let lost = table.move(losing)
+        XCTAssertEqual(FreeCellSolver(lost).solve(), .lost)
+        XCTAssertEqual(lost.hint(), .cantWin)
+
+        switchTo(.freeCell)
+        vc.hasUnlimitedUndo = true
+        vc.clearTable()
+        vc.build(table)
+        vc.redrawTable()
+        vc.undoHistory.removeAll()
+        let (card, from, to) = try XCTUnwrap(vc.stackMove(losing))
+        vc.performMove(card: card, from: from, to: to)
+        XCTAssertEqual(vc.table(), lost)
+        vc.showHint()
+        XCTAssertEqual(vc.noMovesBanner?.accessibilityIdentifier, "Can't be won from here")
+        // Undo goes back to where it could still be won, and the banner goes
+        XCTAssertEqual(vc.turnsBackToAWin(), 1)
+        vc.undoTurns(1)
+        XCTAssertEqual(vc.table(), table)
+        XCTAssertNil(vc.noMovesBanner)
+
+        // With nothing to take back, there's only a new game
+        vc.clearTable()
+        vc.build(lost)
+        vc.redrawTable()
+        vc.undoHistory.removeAll()
+        XCTAssertNil(vc.turnsBackToAWin())
+    }
+
+    func testFreeCellHintsLeadToAWin() throws {
+        var generator = SeededGenerator(seed: 3)
+        var table = Table.deal(.freeCell, using: &generator)
+        guard case .moves(let moves)? = table.hint() else {
+            return XCTFail("no hint")
+        }
+        XCTAssertEqual(table.hint(), .moves(try XCTUnwrap({ if case .win(let m) = FreeCellSolver(table).solve() { return m }; return nil }())))
+        for move in moves {
+            table = table.move(move)
+        }
+        XCTAssertTrue(table.isWon)
+    }
+
+    func testAFreeCellRunIsSeenGoingThroughTheFreeCells() throws {
+        switchTo(.freeCell)
+        let table = freeCellWithARun()
+        vc.clearTable()
+        vc.build(table)
+        vc.redrawTable()
+        let from = vc.cardStacks[0]!, to = vc.cardStacks[1]!
+        let run = from.cards
+        let cellCenter = vc.view.convert(vc.cells[0].view.bounds, from: vc.cells[0].view)
+        let homes = run.map { vc.view.convert($0.view.center, from: $0.view.superview) }
+        // Dragged there and let go
+        let start = vc.view.convert(CGPoint(x: run[0].view.bounds.midX, y: 10), from: run[0].view)
+        let queen = to.cards[0].view
+        let end = vc.view.convert(CGPoint(x: queen.bounds.midX, y: queen.bounds.height * 0.6), from: queen)
+        vc.beginTouch(at: start, on: run[0].view)
+        vc.activeCard?.setPos(point: CGPoint(x: end.x - CGFloat(vc.xCap), y: end.y - CGFloat(vc.yCap)))
+        vc.endTouch(at: end)
+        XCTAssertEqual(vc.table(), table.move(Move(from: .lower(0), index: 0, to: .lower(1))))
+        XCTAssertGreaterThan(vc.passageTimeLeft, 1)
+        for (card, home) in zip(run, homes) {
+            let animation = try XCTUnwrap(card.view.layer.animation(forKey: "position") as? CAKeyframeAnimation)
+            // Back in its column at once, not from where it was let go, then each of the nine steps
+            XCTAssertEqual(animation.values?.count, 10)
+            let first = vc.view.convert(try XCTUnwrap(animation.values?.first as? NSValue).cgPointValue, from: card.view.superview)
+            XCTAssertEqual(first.x, home.x, accuracy: 1)
+            XCTAssertEqual(first.y, home.y, accuracy: 1)
+            XCTAssertEqual((animation.values?.last as? NSValue)?.cgPointValue, card.view.layer.position)
+        }
+        // The Seven of Hearts, on top, goes first, to the first free cell
+        let seven = try XCTUnwrap(run.last).view
+        let stop = try XCTUnwrap((seven.layer.animation(forKey: "position") as? CAKeyframeAnimation)?.values?[1] as? NSValue).cgPointValue
+        let center = vc.view.convert(stop, from: seven.superview)
+        XCTAssertEqual(center.x, cellCenter.midX, accuracy: 1)
+        XCTAssertEqual(center.y, cellCenter.midY, accuracy: 1)
+
+        // Other moves slide as before
+        let single = vc.cardStacks[2]!
+        vc.performMove(card: single.cards.last!, from: single, to: vc.cells[0])
+        XCTAssertFalse(vc.cells[0].cards.last!.view.layer.animation(forKey: "position") is CAKeyframeAnimation)
+    }
+
+    func testEachGameSavesAndComesBack() throws {
+        for variant in [Variant.klondike, .freeCell, .spider] {
+            switchTo(variant, suits: 2)
+            if vc.table().canDeal {
+                vc.tapDeck()
+            }
+            let table = vc.table()
+            vc.saveGame()
+            let restored = try self.makeViewController()
+            restored.view.frame = vc.view.frame
+            restored.loadGame()
+            XCTAssertEqual(restored.variant, variant)
+            XCTAssertEqual(restored.table(), table, variant.title)
+        }
+        // Suze's save is as it always was, with no game named
+        vc.switchGame(to: .suze)
+        vc.saveGame()
+        let json = try String(contentsOf: ViewController.savedGameURL, encoding: .utf8)
+        XCTAssertFalse(json.contains("\"variant\""))
+    }
+
+    func testAWonGameOfAnotherKindPaysNothing() {
+        switchTo(.freeCell)
+        vc.winNow()
+        XCTAssertTrue(vc.justWon)
+        XCTAssertEqual(vc.wins, 1)
+        XCTAssertEqual(vc.score, 0)
+        vc.startNewGameWithSender(sender: vc)
+        XCTAssertEqual(vc.score, 0)
+        XCTAssertEqual(vc.table().variant, .freeCell)
+    }
+
+    // Plays thousands of moves picked at random by the Swift rules, checking every card stays in play, as the Android
+    // app's PatienceTest does with its rules
+    func testRandomPlayKeepsEveryTableValid() {
+        var generator = SeededGenerator(seed: 11)
+        for variant in [Variant.klondike, .freeCell, .spider] {
+            for game in 0..<10 {
+                var table = Table.deal(variant, suits: [1, 2, 4][game % 3], draw: [1, 3][game % 2], using: &generator)
+                for _ in 0..<200 {
+                    let moves = table.spots.flatMap { from in
+                        table.cards(from).indices.flatMap { i in table.spots.filter { table.canMove(from, i, to: $0) }.map { Move(from: from, index: i, to: $0) } }
+                    }
+                    if let hint = table.findMove() {
+                        XCTAssertTrue(table.canMove(hint.from, hint.index, to: hint.to), "\(variant) hint \(hint)")
+                    }
+                    if let move = moves.randomElement(using: &generator), Int.random(in: 0..<4, using: &generator) != 0 {
+                        table = table.move(move)
+                    }
+                    else {
+                        table = table.dealt()
+                    }
+                    XCTAssertTrue(table.isValid, "\(variant)")
+                    _ = table.playState()
+                }
+            }
+        }
+    }
+
+    // Cards written as "10C 8D AS", suits counted as the views' tags are (Clubs, Diamonds, Hearts, then Spades)
+    private func cards(_ text: String) -> [PlayingCard] {
+        text.split(separator: " ").map { word in
+            let rank = ["A": 1, "J": 11, "Q": 12, "K": 13][String(word.dropLast())] ?? Int(word.dropLast())!
+            return PlayingCard.of(rank, Array("CDHS").firstIndex(of: word.last!)!)
+        }
+    }
+
+    // A lost Klondike game, from a player's screenshot: the deck gone through, only the 9 of Diamonds in the deal, and the
+    // cards that could get anywhere face down under runs with no red Queen or empty column to go to.  Its runs can be
+    // shuffled about, but Hint doesn't, and it's No moves left at once (the Android app's tests have the same table).
+    func testHintDoesntShuffleCardsAboutWhenNothingGetsFurther() {
+        let table = Table(blind: [], deck: [], deal: cards("9D"), upper: [cards("AS 2S 3S 4S"), cards("AD"), cards("AH 2H 3H 4H 5H 6H"), cards("AC")],
+                          lower: [cards("KD QS"), cards("KS"), cards("7H 6S 5D 4C 3D"), cards("5S 8S JS 10D 9S 8D 7S"), cards("KC"),
+                                  cards("KH QC JD 10C 9H 8C 7D 6C"), cards("10S JH QH 2D QD 2C JC 10H 9C 8H 7C 6D 5C 4D 3C")],
+                          starter: 1, variant: .klondike, hidden: [0, 0, 0, 2, 0, 0, 6])
+        XCTAssertTrue(table.isValid)
+        XCTAssertFalse(table.candidateMoves().isEmpty)
+        XCTAssertFalse(table.canGetFurther())
+        XCTAssertNil(table.hint())
+        XCTAssertEqual(table.playState(), .stuck)
+    }
+
+    // A game where no single move got anywhere, though moving the 9 of Hearts to the free cell lets the 5 of Clubs onto the
+    // 6 of Diamonds and the 3 of Clubs go up (the Android app's tests have the same table)
+    func testHintLooksAFewMovesAheadWhenNoOneMoveGetsAnywhere() {
+        let table = Table(blind: [], deck: [], deal: [], upper: [cards("AH"), cards("AD 2D"), cards("AC 2C"), []],
+                          lower: [cards("AS 7D 7S 8C 10S 2S"), cards("JH 10H 5S 6S 8S 4D KS QD JC 10D"), cards("JS QH 4S 7H"),
+                                  cards("JD 6H 8H 3H 3D 6C 7C 6D"), cards("4H 3S"), cards("2H QS KC 3C 5C 9H"), cards("9S 5H 9C 5D 9D"),
+                                  cards("KD KH QC")],
+                          starter: 1, variant: .freeCell, cells: [cards("10C"), cards("8D"), cards("4C"), []], hidden: Array(repeating: 0, count: 8))
+        XCTAssertTrue(table.isValid)
+        XCTAssertNil(table.findMove())
+        // As Hint does when the solver gives up
+        guard let moves = table.plan() else {
+            return XCTFail("no plan")
+        }
+        XCTAssertEqual(moves.first, Move(from: .lower(5), index: 5, to: .cell(3)))
+        let after = moves.reduce(table) { table, move in
+            XCTAssertTrue(table.canMove(move.from, move.index, to: move.to))
+            return table.move(move)
+        }
+        XCTAssertEqual(after.upper.joined().count, table.upper.joined().count + 1)
+        XCTAssertEqual(table.playState(), .canPlay)
+        // Hint itself, in FreeCell, gives the moves that win
+        guard case .moves(let winning) = table.hint() else {
+            return XCTFail("no hint")
+        }
+        XCTAssertTrue(winning.reduce(table) { $0.move($1) }.isWon)
+    }
+
+    // Following hint after hint from a deal never comes back to a table without getting further first, nor wanders on
+    // without getting lastingly further, and ends with the game won or no hint left
+    func testFollowingHintsNeverGoesRoundInCircles() {
+        var generator = SeededGenerator(seed: 3)
+        for variant in Variant.allCases {
+            for game in 0..<4 {
+                var table = Table.deal(variant, suits: [1, 2, 4][game % 3], draw: [1, 3][game % 2], using: &generator)
+                var visited = Visited()
+                var steps = 0
+                while !table.isWon {
+                    visited.add(table)
+                    guard let hint = table.hint(seen: visited.seen), hint != .cantWin else {
+                        break
+                    }
+                    let before = table
+                    switch hint {
+                        case .moves(let moves):
+                            for move in moves {
+                                visited.add(table)
+                                table = table.move(move)
+                            }
+                        case .deal:
+                            table = table.dealt()
+                        case .cantWin:
+                            break
+                    }
+                    let dealtToAPlay = hint == .deal && before.dealHelps(seen: visited.seen)
+                    XCTAssertTrue(dealtToAPlay || !visited.seen.contains(table) || table.gotFurther(than: before), "\(variant) game \(game) step \(steps) went back")
+                    XCTAssertLessThanOrEqual(visited.seen.count, Table.wanderLimit + 3, "\(variant) game \(game) wandered")
+                    steps += 1
+                    guard steps < 3000 else {
+                        return XCTFail("\(variant) game \(game) never ended")
+                    }
+                }
+                if !table.isWon {
+                    XCTAssertEqual(table.playState(seen: visited.seen), .stuck, "\(variant) game \(game)")
+                }
+            }
+        }
+    }
+
+    // The Android app's tests found these moves win Suze deals under its rules (see scripts/winnable-deals.py); the Swift
+    // rules must agree, move for move
+    func testTheSwiftRulesWinWhatTheAndroidRulesWin() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        for kind in ["theory", "cunning"] {
+            let text = try String(contentsOf: root.appendingPathComponent("android/app/src/test/resources/solutions_\(kind).txt"), encoding: .utf8)
+            for line in text.split(separator: "\n").prefix(30) {
+                let parts = line.components(separatedBy: " | ")
+                var table = Table.deal(parts[0].split(separator: " ").map { PlayingCard(id: Int($0)!) })
+                for move in parts[1].split(separator: " ") {
+                    if move == "D" {
+                        table = table.dealt()
+                        continue
+                    }
+                    let card = PlayingCard(id: Int(move.split(separator: ">")[0])!)
+                    let dest = move.split(separator: ">")[1]
+                    let from = try XCTUnwrap(table.spot(of: card))
+                    let index = table.cards(from).firstIndex(of: card)!
+                    let to = dest == "U" ? table.upperSpots.first { table.canMove(from, index, to: $0) } : Spot.lower(Int(dest.dropFirst())!)
+                    let target = try XCTUnwrap(to, "\(move)")
+                    XCTAssertTrue(table.canMove(from, index, to: target), "\(move)")
+                    table = table.move(from, index, to: target)
+                }
+                XCTAssertTrue(table.isWon)
+            }
+        }
+    }
+}
+

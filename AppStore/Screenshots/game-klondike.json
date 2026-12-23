@@ -1,0 +1,116 @@
+{
+ "score": 0,
+ "stats": {
+  "bestStreak": 0,
+  "seconds": 0,
+  "games": 0,
+  "moves": 0,
+  "cardsUp": 0,
+  "streak": 0,
+  "timedWins": 0,
+  "winMoves": 0,
+  "timedGames": 0
+ },
+ "board": {
+  "deck": [
+   43,
+   25,
+   45,
+   17,
+   35,
+   21,
+   24,
+   19,
+   18,
+   9,
+   1,
+   2,
+   0,
+   13,
+   8,
+   33,
+   11
+  ],
+  "fub": [],
+  "cells": [],
+  "suitStacks": [
+   [
+    26
+   ],
+   [
+    39
+   ],
+   [],
+   []
+  ],
+  "deal": [
+   16,
+   10,
+   37
+  ],
+  "cardStacks": [
+   [
+    38
+   ],
+   [
+    36,
+    48,
+    34,
+    7,
+    32,
+    5,
+    30,
+    3,
+    15,
+    40
+   ],
+   [
+    6,
+    31
+   ],
+   [
+    12,
+    46,
+    29,
+    41,
+    14
+   ],
+   [
+    51
+   ],
+   [
+    44,
+    27,
+    20,
+    23
+   ],
+   [
+    50,
+    42,
+    28,
+    4,
+    49,
+    22,
+    47
+   ]
+  ],
+  "hidden": [
+   0,
+   0,
+   0,
+   2,
+   0,
+   3,
+   4
+  ]
+ },
+ "losses": 4,
+ "gameMoves": 0,
+ "gameSeconds": 0.1872119903564453,
+ "suitStackStarter": 1,
+ "variant": "klondike",
+ "suits": 4,
+ "autocomplete": false,
+ "wins": 7,
+ "draw": 1
+}

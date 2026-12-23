@@ -5,9 +5,9 @@
 
 import UIKit
 
-// Shortcuts for the buttons: swiping in from the left edge of the screen, below the cards, to the middle undoes, as the
-// Undo button does,
-// and swiping in from the right edge to the middle shows a hint, as Hint in the "..." menu does.  A pill across the top
+// Shortcuts for the buttons: swiping in from the left edge of the screen to the middle undoes, as the Undo button does,
+// and swiping in from the right edge to the middle shows a hint, as Hint in the "..." menu does.  Either starts only
+// below the cards at that edge.  A pill across the top
 // of the table fills from the side the swipe came from as the finger comes in, and lights up, with a tick, once letting
 // go would do it; going back toward the edge before letting go calls it off.
 extension ViewController {
@@ -28,19 +28,35 @@ extension ViewController {
         self.edgeSwipe(from: swipe.edges, state: swipe.state, at: swipe.location(in: self.view))
     }
 
-    // Whether an edge swipe can start: not while the cards celebrate a win, or over an alert or the menu.  Undo starts
-    // only below the cards, so a swipe near them can't take back a move by mistake.
+    // Whether an edge swipe can start: not while the cards celebrate a win, or over an alert or the menu, and only from
+    // the very edge of the screen (the gesture sees to that) below the cards nearest that edge, so grabbing a card there
+    // can't undo or hint by mistake
     func edgeSwipeCanBegin(from edge: UIRectEdge, at point: CGPoint) -> Bool {
         guard !self.justWon && self.presentedViewController == nil else {
             return false
         }
-        return !edge.contains(.left) || point.y > self.cardsBottom()
+        guard let bottom = self.cardsNearest(edge).map(\.maxY).max() else {
+            return true
+        }
+        return point.y > bottom + ViewController.swipeSlack
     }
 
-    // The bottom of the lowest card or empty stack's outline on the table
-    func cardsBottom() -> CGFloat {
-        let stacks = ([self.fub, self.deck, self.deal] + self.suitStacks + self.cardStacks).compactMap { $0?.view }
-        return stacks.map { $0.frame.maxY }.max() ?? 0
+    // The frames of the stacks, and every card on them, in the column nearest the edge, such as the deck and the first
+    // column of cards on the left
+    func cardsNearest(_ edge: UIRectEdge) -> [CGRect] {
+        let frames = self.allStacks.flatMap { stack in
+            [stack.view.frame] + stack.cards.compactMap { card in card.view.superview.map { self.view.convert(card.view.frame, from: $0) } }
+        }
+        if edge.contains(.left) {
+            guard let left = frames.map(\.minX).min() else {
+                return []
+            }
+            return frames.filter { $0.minX < left + $0.width / 2 }
+        }
+        guard let right = frames.map(\.maxX).max() else {
+            return []
+        }
+        return frames.filter { $0.maxX > right - $0.width / 2 }
     }
 
     // Follows a swipe in from an edge, and undoes or hints if it ends at the middle
@@ -93,7 +109,7 @@ extension ViewController {
         let statusBar = self.view.window?.windowScene?.statusBarManager?.statusBarFrame.height ?? 0
         // The window's inset, since the view's counts the navigation bar, which the table doesn't show
         let top = max(statusBar, self.view.window?.safeAreaInsets.top ?? 0, 4)
-        let stacks = ([self.fub, self.deck, self.deal] + self.suitStacks + self.cardStacks).compactMap { $0?.view }
+        let stacks = self.allStacks.map { $0.view }
         let cardsTop = stacks.map { $0.frame.minY }.min() ?? top + 60
         let height = SwipePill.height
         let y = cardsTop - top >= height + 8 ? (top + cardsTop) / 2 : top + 4 + height / 2

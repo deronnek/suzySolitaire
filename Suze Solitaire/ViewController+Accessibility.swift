@@ -33,17 +33,10 @@ extension Card {
 extension ViewController {
 
     func accessibilityName(of stack: CardStack) -> String {
-        if let i = self.suitStacks.firstIndex(where: { $0 === stack }) {
-            return "Upper stack \(i + 1)"
+        guard let spot = self.spot(of: stack) else {
+            return "Stack"
         }
-        if let i = self.cardStacks.firstIndex(where: { $0 === stack }) {
-            return "Lower stack \(i + 1)"
-        }
-        switch stack.stackType {
-            case .fub:  return "Blind"
-            case .deck: return "Deck"
-            default:    return "Deal"
-        }
+        return self.table().name(spot)
     }
 
     func accessibilityValue(of stack: CardStack) -> String {
@@ -56,22 +49,23 @@ extension ViewController {
             case .deck:
                 return count
             case .cardstack:
-                // Bottom to top, so runs can be read off
-                return cards.map { $0.accessibilityName }.joined(separator: ", ")
+                // Bottom to top, so runs can be read off, after any face down
+                let faceDown = stack.hidden > 0 ? ["\(stack.hidden) face down"] : []
+                return (faceDown + cards.dropFirst(stack.hidden).map { $0.accessibilityName }).joined(separator: ", ")
             default:
                 return "\(top.accessibilityName) on top, \(count)"
         }
     }
 
     func updateAccessibility() {
-        guard let fub = self.fub, let deck = self.deck, let deal = self.deal else {
+        guard !self.suitStacks.isEmpty else {
             return
         }
         // Drop a selection whose card has since moved
         if let selection = self.accessibilitySelection, !selection.stack.cards.contains(selection.card) {
             self.accessibilitySelection = nil
         }
-        let stacks = [fub, deck, deal] + self.suitStacks.map { $0! } + self.cardStacks.map { $0! }
+        let stacks = self.allStacks
         for stack in stacks {
             let view = stack.view
             let selected = self.accessibilitySelection?.stack === stack
@@ -125,7 +119,7 @@ extension ViewController {
             return true
         })
         if stack.stackType == .cardstack {
-            for card in stack.cards.reversed() {
+            for card in stack.cards.reversed() where self.canPickUp(card, in: stack) {
                 actions.append(UIAccessibilityCustomAction(name: "Select \(card.accessibilityName)") { [unowned self] _ in
                     self.select(card, in: stack)
                     return true
