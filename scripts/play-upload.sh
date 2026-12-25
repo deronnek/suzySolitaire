@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Builds the Android app and uploads it to Google Play's internal testing track, Android's equivalent of TestFlight.
+# Builds the Android app and uploads it to Google Play's internal and closed testing tracks, Android's equivalent of
+# TestFlight.
 #
 #   WHATS_NEW='...' scripts/play-upload.sh          build and upload
 #   scripts/play-upload.sh --no-upload              build the signed bundle only, to android/app/build/outputs/bundle
@@ -9,8 +10,8 @@
 # build with the app's own key, so a lost upload key can be replaced from the Play Console.
 #
 # Upload: needs the Play Console service account's JSON key at PLAY_KEY_PATH (in the environment, or in the
-# git-ignored scripts/play.local.env).  PLAY_TRACK picks another track (alpha is closed testing, production is the
-# store).  The release notes come from WHATS_NEW, or the latest commit's subject if that isn't set.
+# git-ignored scripts/play.local.env).  PLAY_TRACK picks other tracks, separated by commas (alpha is closed
+# testing, production is the store).  The release notes come from WHATS_NEW, or the latest commit's subject if that isn't set.
 #
 # The build number (versionCode) is the date and time, as two-digit year, day of the year, hour and minute, so each
 # build's is higher than the last; set BUILD_NUMBER to override it.
@@ -33,4 +34,4 @@ echo "Built $bundle"
 if [[ "${1:-}" == "--no-upload" ]]; then
     exit 0
 fi
-python3 -I scripts/play-upload.py "$bundle" "${PLAY_TRACK:-internal}" "${WHATS_NEW:-$(git log -1 --format=%s)}"
+python3 -I scripts/play-upload.py "$bundle" "${PLAY_TRACK:-internal,alpha}" "${WHATS_NEW:-$(git log -1 --format=%s)}"
